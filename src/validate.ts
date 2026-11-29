@@ -831,8 +831,8 @@ export function validateBundle(
   const rel = (abs: string) => path.relative(root, abs).split(path.sep).join("/");
   const known = new Set(files.map((f) => path.resolve(f)));
 
-  // First pass: read every file, and find the concepts (§3.2) and the declared
-  // version, which the path-field rules depend on (§6.2, §12.1).
+  // First pass: read every file, and find the concepts (§3.2), which the
+  // path-field rules depend on (§6.2).
   const entries = files.map((abs) => {
     const text = readFileSync(abs, "utf8");
     return { abs, text, fm: readFrontmatter(text), name: path.basename(abs) };
