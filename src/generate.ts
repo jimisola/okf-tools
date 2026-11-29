@@ -122,6 +122,6 @@ export function generateHtml(bundle: Bundle, config: ViewerConfig): string {
 }
 
 export function generate(bundleDir: string, config: ViewerConfig): GenerateResult {
-  const bundle = parseBundle(bundleDir, config.idField, config.relationFields);
+  const bundle = parseBundle(bundleDir, config.idField, config.relationFields, config.typeField);
   return { html: generateHtml(bundle, config), bundle };
 }

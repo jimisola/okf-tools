@@ -68,6 +68,19 @@ describe("parseBundle", () => {
   });
 });
 
+describe("configured typeField", () => {
+  it("discovers concepts by the configured field, defaulting to `type`", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "okf-typefield-"));
+    try {
+      writeFileSync(path.join(dir, "a.md"), "---\nid: A\nkind: note\n---\n\nBody.\n");
+      expect(parseBundle(dir).nodes).toEqual([]);
+      expect(parseBundle(dir, "id", [], "kind").nodes.map((n) => n.id)).toEqual(["A"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("reserved filenames (OKF v0.3 §3.1)", () => {
   it("walks reserved files but never makes them concepts", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "okf-reserved-"));

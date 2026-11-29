@@ -581,6 +581,26 @@ describe("§5 — timestamps carry an explicit UTC offset", () => {
     ]);
   });
 
+  it("treats null or blank usage_window endpoints as absent", () => {
+    const report = validateBundle(
+      bundle({ "a.md": "---\ntype: note\ntitle: T\ndescription: D\nusage_window: { from: null, to: '' }\n---\n" }),
+    );
+    expect(codes(report.warnings)).not.toContain("usage_window.unparseable");
+  });
+
+  it("does not let an event without `by` suppress verified.superseded", () => {
+    const report = validateBundle(
+      bundle({
+        "a.md":
+          "---\ntype: note\ntitle: T\ndescription: D\n" +
+          'generated:\n  by: exporter/1.0\n  at: "2026-05-01T00:00:00Z"\n' +
+          'verified:\n  - { by: human:a, at: "2026-01-01T00:00:00Z" }\n  - { at: "2026-07-01T00:00:00Z" }\n---\n',
+      }),
+    );
+    expect(codes(report.warnings)).toContain("verified.by.missing");
+    expect(codes(report.warnings)).toContain("verified.superseded");
+  });
+
   it("reads an offset-less value as UTC, whatever the host zone", () => {
     const report = validateBundle(
       bundle({ "a.md": fm('stale_after: "2026-06-01T00:00:00"') }),

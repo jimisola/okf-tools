@@ -117,12 +117,12 @@ function isMapping(value: unknown): value is Record<string, unknown> {
 
 /**
  * §3.2: a `.md` file is a concept when its frontmatter is a mapping with a
- * non-empty string `type`. A file without frontmatter or without `type` is not
+ * non-empty string `type` (the viewer passes its configured `typeField`). A file without frontmatter or without `type` is not
  * (a README, say); a reserved filename never is (§3.1, checked by the caller).
  */
-export function isConcept(fm: FrontmatterResult): boolean {
+export function isConcept(fm: FrontmatterResult, typeField = "type"): boolean {
   if (fm.kind !== "present" || !isMapping(fm.data)) return false;
-  const type = fm.data["type"];
+  const type = fm.data[typeField];
   return typeof type === "string" && type.trim() !== "";
 }
 
@@ -208,6 +208,7 @@ export function parseBundle(
   bundleDir: string,
   idField = "id",
   relationFields: readonly string[] = [],
+  typeField = "type",
 ): Bundle {
   const root = path.resolve(bundleDir);
   const index = readBundleIndex(root);
@@ -220,7 +221,7 @@ export function parseBundle(
     if (isReservedFilename(path.basename(abs))) continue;
     const text = readFileSync(abs, "utf8");
     // §3.2: only a file with a non-empty `type` is a concept; the rest are skipped.
-    if (!isConcept(readFrontmatter(text))) continue;
+    if (!isConcept(readFrontmatter(text), typeField)) continue;
     files.push(abs);
     const { frontmatter, body } = splitFrontmatter(text);
     const rawId = frontmatter[idField];

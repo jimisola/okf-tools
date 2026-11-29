@@ -196,7 +196,7 @@ function checkUsageWindow(ctx: Ctx, file: string, label: string, value: unknown)
     return;
   }
   for (const key of ["from", "to"]) {
-    if (value[key] !== undefined) {
+    if (given(value[key])) {
       checkInstant(ctx, file, "usage_window", `${label}.${key}`, value[key]);
     }
   }
@@ -555,7 +555,8 @@ function checkConcept(
         return;
       }
       const at = checkInstant(ctx, file, "verified.at", `${where}.at`, entry["at"]);
-      if (at && (!latest || at.getTime() > latest.getTime())) latest = at;
+      // An event without `by` is ignored by consumers, so it never counts as the latest.
+      if (at && given(entry["by"]) && (!latest || at.getTime() > latest.getTime())) latest = at;
     });
     // §5.3: only an event at or after `generated.at` is current.
     if (latest && generatedAt && latest.getTime() < generatedAt.getTime()) {

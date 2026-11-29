@@ -60,7 +60,7 @@ machine-readable report instead:
   "conformant": false,
   "counts": {"concepts": 12, "indexes": 3, "logs": 1},
   "errors":   [{"file": "DOC/beta.md", "section": "§11.1",
-                "code": "frontmatter.missing", "message": "…"}],
+                "code": "frontmatter.unparseable", "message": "…"}],
   "warnings": [{"file": "DOC/alpha.md", "section": "§5.5",
                 "code": "concept.stale", "message": "…", "line": 4}]
 }
