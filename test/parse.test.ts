@@ -68,11 +68,11 @@ describe("parseBundle", () => {
   });
 });
 
-describe("reserved filenames (OKF v0.2 §3.1)", () => {
+describe("reserved filenames (OKF v0.3 §3.1)", () => {
   it("walks reserved files but never makes them concepts", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "okf-reserved-"));
     try {
-      writeFileSync(path.join(dir, "index.md"), '---\nokf_version: "0.2"\n---\n\n* [A](a.md) - x\n');
+      writeFileSync(path.join(dir, "index.md"), '---\nokf_version: "0.3"\n---\n\n* [A](a.md) - x\n');
       writeFileSync(path.join(dir, "log.md"), "## 2026-08-28\n\nEntry.\n");
       writeFileSync(path.join(dir, "a.md"), "---\nid: A\ntype: note\n---\n\nBody.\n");
       expect(parseBundle(dir).nodes.map((n) => n.id)).toEqual(["A"]);
@@ -98,7 +98,7 @@ describe("reserved filenames (OKF v0.2 §3.1)", () => {
   });
 });
 
-describe("bundle-root index.md (OKF v0.2 §8)", () => {
+describe("bundle-root index.md (OKF v0.3 §8)", () => {
   function withBundle(build: (dir: string) => void) {
     const dir = mkdtempSync(path.join(tmpdir(), "okf-index-"));
     try {
@@ -114,11 +114,11 @@ describe("bundle-root index.md (OKF v0.2 §8)", () => {
     const bundle = withBundle((dir) =>
       writeFileSync(
         path.join(dir, "index.md"),
-        '---\nokf_version: "0.2"\ntitle: The Bundle\n---\n\n# Welcome\n\n* [A](a.md) - the one concept\n',
+        '---\nokf_version: "0.3"\ntitle: The Bundle\n---\n\n# Welcome\n\n* [A](a.md) - the one concept\n',
       ),
     );
     expect(bundle.index?.frontmatter).toEqual({
-      okf_version: "0.2",
+      okf_version: "0.3",
       title: "The Bundle",
     });
     expect(bundle.index?.body).toContain("# Welcome");
@@ -143,7 +143,7 @@ describe("bundle-root index.md (OKF v0.2 §8)", () => {
   });
 });
 
-describe("bundle-absolute links (OKF v0.2 §6.1)", () => {
+describe("bundle-absolute links (OKF v0.3 §6.1)", () => {
   it("resolves a leading / against the bundle root, not the filesystem root", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "okf-abs-"));
     try {
@@ -169,10 +169,10 @@ describe("bundle-absolute links (OKF v0.2 §6.1)", () => {
       mkdirSync(path.join(dir, "REF"));
       writeFileSync(
         path.join(dir, "DOC", "A.md"),
-        "---\nid: A\n---\n\n[b](/REF/B.md) [c][c] `[d](D.md)`\n\n```\n[d](D.md)\n```\n\n[c]: ../REF/C.md\n",
+        "---\ntype: note\nid: A\n---\n\n[b](/REF/B.md) [c][c] `[d](D.md)`\n\n```\n[d](D.md)\n```\n\n[c]: ../REF/C.md\n",
       );
-      for (const id of ["B", "C"]) writeFileSync(path.join(dir, "REF", `${id}.md`), `---\nid: ${id}\n---\n\nBody.\n`);
-      writeFileSync(path.join(dir, "DOC", "D.md"), "---\nid: D\n---\n\nBody.\n");
+      for (const id of ["B", "C"]) writeFileSync(path.join(dir, "REF", `${id}.md`), `---\ntype: note\nid: ${id}\n---\n\nBody.\n`);
+      writeFileSync(path.join(dir, "DOC", "D.md"), "---\ntype: note\nid: D\n---\n\nBody.\n");
       expect(parseBundle(dir).edges).toEqual([
         ["A", "B"],
         ["A", "C"],
@@ -185,8 +185,8 @@ describe("bundle-absolute links (OKF v0.2 §6.1)", () => {
   it("draws an edge to a file whose link has a literal % (malformed percent-encoding)", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "okf-percent-"));
     try {
-      writeFileSync(path.join(dir, "A.md"), "---\nid: A\n---\n\n[x](100%.md)\n");
-      writeFileSync(path.join(dir, "100%.md"), "---\nid: P\n---\n\nBody.\n");
+      writeFileSync(path.join(dir, "A.md"), "---\ntype: note\nid: A\n---\n\n[x](100%.md)\n");
+      writeFileSync(path.join(dir, "100%.md"), "---\ntype: note\nid: P\n---\n\nBody.\n");
       expect(parseBundle(dir).edges).toEqual([["A", "P"]]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -196,8 +196,8 @@ describe("bundle-absolute links (OKF v0.2 §6.1)", () => {
   it("draws edges from relationFields, a single id or a list, unknown ids and self dropped", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "okf-relations-"));
     try {
-      writeFileSync(path.join(dir, "A.md"), "---\nid: A\nreplaces: B\nseeAlso: [C, A, nope]\n---\n\nBody.\n");
-      for (const id of ["B", "C"]) writeFileSync(path.join(dir, `${id}.md`), `---\nid: ${id}\n---\n\nBody.\n`);
+      writeFileSync(path.join(dir, "A.md"), "---\ntype: note\nid: A\nreplaces: B\nseeAlso: [C, A, nope]\n---\n\nBody.\n");
+      for (const id of ["B", "C"]) writeFileSync(path.join(dir, `${id}.md`), `---\ntype: note\nid: ${id}\n---\n\nBody.\n`);
       expect(parseBundle(dir).edges).toEqual([]);
       expect(parseBundle(dir, "id", ["replaces", "seeAlso"]).edges).toEqual([
         ["A", "B"],

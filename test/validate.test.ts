@@ -51,11 +51,15 @@ describe("§11.1 — every non-reserved .md has a parseable frontmatter block", 
     expect(report.errors).toEqual([]);
   });
 
-  it("rejects a concept with no frontmatter block", () => {
+  it("does not reject a .md file with no frontmatter block: it is not a concept (§3.2)", () => {
     const report = validateBundle(bundle({ "a.md": "# Just a heading\n" }));
-    expect(report.conformant).toBe(false);
-    expect(codes(report.errors)).toEqual(["frontmatter.missing"]);
-    expect(report.errors[0]).toMatchObject({ file: "a.md", section: "§11.1" });
+    expect(report.conformant).toBe(true);
+    expect(report.errors).toEqual([]);
+    expect(report.counts.concepts).toBe(0);
+    expect(report.warnings).toEqual([
+      expect.objectContaining({ file: "a.md", section: "§3.2", code: "frontmatter.missing" }),
+      expect.objectContaining({ code: "index.missing" }),
+    ]);
   });
 
   it("rejects a concept whose frontmatter is not parseable YAML", () => {
@@ -68,27 +72,53 @@ describe("§11.1 — every non-reserved .md has a parseable frontmatter block", 
   });
 });
 
-describe("§11.2 — every frontmatter block has a non-empty type", () => {
+describe("§3.2 — a .md file is a concept only with a non-empty type", () => {
+  const notConcept = (content: string, code: string) => {
+    const report = validateBundle(bundle({ "a.md": content }));
+    expect(report.conformant).toBe(true);
+    expect(report.errors).toEqual([]);
+    expect(report.counts.concepts).toBe(0);
+    expect(report.warnings.find((w) => w.file === "a.md")).toMatchObject({ code, section: "§3.2" });
+  };
+
   it("accepts a non-empty type", () => {
-    expect(validateBundle(bundle({ "a.md": CONCEPT })).errors).toEqual([]);
+    const report = validateBundle(bundle({ "a.md": CONCEPT }));
+    expect(report.errors).toEqual([]);
+    expect(report.counts.concepts).toBe(1);
   });
 
-  it("rejects a missing type", () => {
-    const report = validateBundle(bundle({ "a.md": "---\ntitle: X\n---\n" }));
-    expect(report.conformant).toBe(false);
-    expect(codes(report.errors)).toEqual(["type.missing"]);
+  it("skips, with a warning, a file with frontmatter but no type", () => notConcept("---\ntitle: X\n---\n", "type.missing"));
+  it("skips, with a warning, an empty type", () => notConcept('---\ntype: ""\n---\n', "type.empty"));
+  it("skips, with a warning, a whitespace-only type", () => notConcept('---\ntype: "   "\n---\n', "type.empty"));
+  it("skips, with a warning, a non-string type", () => notConcept("---\ntype: 5\n---\n", "type.empty"));
+
+  it("still rejects frontmatter that is not a YAML mapping (§11.1)", () => {
+    const report = validateBundle(bundle({ "a.md": "---\n- a\n- b\n---\n" }));
+    expect(codes(report.errors)).toEqual(["frontmatter.not_mapping"]);
   });
 
-  it("rejects an empty type", () => {
-    const report = validateBundle(bundle({ "a.md": '---\ntype: ""\n---\n' }));
-    expect(report.conformant).toBe(false);
-    expect(codes(report.errors)).toEqual(["type.empty"]);
+  it("rejects a repeated frontmatter key (§4)", () => {
+    for (const file of [CONCEPT.replace("title: A note", "title: A\ntitle: B"), "---\ntitle: A\ntitle: B\n---\n"]) {
+      const report = validateBundle(bundle({ "a.md": file }));
+      expect(report.conformant).toBe(false);
+      expect(codes(report.errors)).toEqual(["frontmatter.duplicate_key"]);
+    }
   });
 
-  it("rejects a whitespace-only type", () => {
-    const report = validateBundle(bundle({ "a.md": '---\ntype: "   "\n---\n' }));
-    expect(report.conformant).toBe(false);
-    expect(codes(report.errors)).toEqual(["type.empty"]);
+  it("ignores files and directories whose names start with a dot, and non-.md files", () => {
+    const report = validateBundle(
+      bundle({
+        "index.md": '---\nokf_version: "0.3"\n---\n\n# B\n\n* [A](a.md) - a\n',
+        "a.md": CONCEPT,
+        ".hidden.md": "no frontmatter\n",
+        ".git/x.md": "---\n- not a mapping\n---\n",
+        "assets/logo.png": "not markdown",
+        "notes.txt": "---\n- x\n---\n",
+      }),
+    );
+    expect(report.errors).toEqual([]);
+    expect(report.warnings).toEqual([]);
+    expect(report.counts).toEqual({ concepts: 1, indexes: 1, logs: 0 });
   });
 });
 
@@ -107,7 +137,7 @@ describe("§11.3 / §8 — index.md structure", () => {
   it("accepts okf_version in the bundle-root index.md", () => {
     const report = validateBundle(
       bundle({
-        "index.md": '---\nokf_version: "0.2"\n---\n\n# Bundle\n\n* [A](a.md) - a\n',
+        "index.md": '---\nokf_version: "0.3"\n---\n\n# Bundle\n\n* [A](a.md) - a\n',
         "a.md": CONCEPT,
       }),
     );
@@ -116,10 +146,22 @@ describe("§11.3 / §8 — index.md structure", () => {
     expect(report.warnings).toEqual([]);
   });
 
+  it("accepts title, description, license and x-* extension keys in the bundle-root index.md (§8.1)", () => {
+    const report = validateBundle(
+      bundle({
+        "index.md":
+          '---\nokf_version: "0.3"\ntitle: Acme\ndescription: Retail analytics.\nlicense: CC-BY-4.0\nx-acme-owner: data-team\n---\n\n# Bundle\n\n* [A](a.md) - a\n',
+        "a.md": CONCEPT,
+      }),
+    );
+    expect(report.errors).toEqual([]);
+    expect(report.warnings).toEqual([]);
+  });
+
   it("rejects other keys in the bundle-root index.md", () => {
     const report = validateBundle(
       bundle({
-        "index.md": '---\nokf_version: "0.2"\ntype: index\n---\n\n# Bundle\n\n* [A](a.md) - a\n',
+        "index.md": '---\nokf_version: "0.3"\ntype: index\n---\n\n# Bundle\n\n* [A](a.md) - a\n',
         "a.md": CONCEPT,
       }),
     );
@@ -131,7 +173,7 @@ describe("§11.3 / §8 — index.md structure", () => {
   it("rejects frontmatter in a non-root index.md", () => {
     const report = validateBundle(
       bundle({
-        "sub/index.md": '---\nokf_version: "0.2"\n---\n\n# Sub\n\n* [A](a.md) - a\n',
+        "sub/index.md": '---\nokf_version: "0.3"\n---\n\n# Sub\n\n* [A](a.md) - a\n',
         "sub/a.md": CONCEPT,
       }),
     );
@@ -301,14 +343,14 @@ describe("§12 — okf_version in the bundle-root index.md", () => {
     expect(codes(report.warnings)).toEqual(["okf_version.missing"]);
   });
 
-  it("tells an unquoted 0.2 to quote it", () => {
-    const report = root("---\nokf_version: 0.2\n---\n\n");
+  it("tells an unquoted 0.3 to quote it", () => {
+    const report = root("---\nokf_version: 0.3\n---\n\n");
     const w = report.warnings.find((x) => x.code === "okf_version.unsupported");
-    expect(w?.message).toContain('quote it: `okf_version: "0.2"`');
+    expect(w?.message).toContain('quote it: `okf_version: "0.3"`');
   });
 
-  it('warns on any value but the quoted string "0.2", including an unquoted number', () => {
-    for (const value of ["0.2", '"0.1"', '"1.0"']) {
+  it('warns on any value but the quoted strings "0.3" and "0.2", including an unquoted number', () => {
+    for (const value of ["0.3", "0.2", '"0.1"', '"1.0"']) {
       const report = root(`---\nokf_version: ${value}\n---\n\n`);
       expect(report.conformant, value).toBe(true);
       expect(codes(report.warnings), value).toEqual(["okf_version.unsupported"]);
@@ -324,7 +366,7 @@ describe("§12 — okf_version in the bundle-root index.md", () => {
   it("does not ask nested index.md files for a declaration", () => {
     const report = validateBundle(
       bundle({
-        "index.md": '---\nokf_version: "0.2"\n---\n\n# B\n\n* [S](sub/) - s\n',
+        "index.md": '---\nokf_version: "0.3"\n---\n\n# B\n\n* [S](sub/) - s\n',
         "sub/index.md": "# Sub\n\n* [A](a.md) - a\n",
         "sub/a.md": CONCEPT,
       }),
@@ -335,7 +377,7 @@ describe("§12 — okf_version in the bundle-root index.md", () => {
   it("reports line numbers as they appear in the file, not in the body", () => {
     const report = validateBundle(
       bundle({
-        "index.md": '---\nokf_version: "0.2"\n---\n\n# Bundle\n\n* a plain bullet\n',
+        "index.md": '---\nokf_version: "0.3"\n---\n\n# Bundle\n\n* a plain bullet\n',
       }),
     );
     expect(report.warnings.find((w) => w.code === "index.entry.malformed")?.line).toBe(
@@ -466,7 +508,7 @@ describe("§5.2 — a bare verified mapping is a one-element list", () => {
     );
     expect(report.conformant).toBe(true);
     const finding = report.warnings.find((w) => w.code === "verified.superseded");
-    expect(finding).toMatchObject({ section: "§5.2" });
+    expect(finding).toMatchObject({ section: "§5.3" });
     expect(finding?.message).toContain("advisory");
     expect(finding?.message).not.toContain("attestation");
   });
@@ -496,8 +538,21 @@ describe("§5 — timestamps carry an explicit UTC offset", () => {
     expect(warningsFor('stale_after: "2027-01-01T02:00:00+02:00"')).toEqual([]);
   });
 
-  it("warns, but does not reject, a bare date or an offset-less datetime", () => {
-    for (const value of ['"2027-01-01"', "2027-01-01", '"2027-01-01T00:00:00"']) {
+  it("accepts a bare date as the start of that day in UTC (§5)", () => {
+    for (const value of ['"2027-01-01"', "2027-01-01"]) expect(warningsFor(`stale_after: ${value}`), value).toEqual([]);
+    expect(warningsFor('generated: { by: human:a, at: "2026-01-01" }')).toEqual([]);
+    const stale = validateBundle(bundle({ "a.md": fm('stale_after: "2026-01-01"') }), {
+      now: new Date("2026-01-01T00:00:00Z"),
+    });
+    expect(has(stale.warnings, "concept.stale")).toBe(true);
+    const fresh = validateBundle(bundle({ "a.md": fm('stale_after: "2026-01-01"') }), {
+      now: new Date("2025-12-31T23:59:59Z"),
+    });
+    expect(has(fresh.warnings, "concept.stale")).toBe(false);
+  });
+
+  it("warns, but does not reject, an offset-less date-time", () => {
+    for (const value of ['"2027-01-01T00:00:00"']) {
       const report = validateBundle(bundle({ "a.md": fm(`stale_after: ${value}`) }));
       expect(report.conformant).toBe(true);
       expect(codes(report.warnings)).toContain("stale_after.no_offset");
@@ -506,22 +561,21 @@ describe("§5 — timestamps carry an explicit UTC offset", () => {
   });
 
   it("checks every timestamp-valued key", () => {
-    expect(codes(warningsFor('generated: { by: human:a, at: "2026-01-01" }'))).toEqual([
+    expect(codes(warningsFor('generated: { by: human:a, at: "2026-01-01T00:00:00" }'))).toEqual([
       "generated.at.no_offset",
     ]);
-    expect(codes(warningsFor('verified: { by: human:a, at: "2026-01-01" }'))).toEqual([
+    expect(codes(warningsFor('verified: { by: human:a, at: "2026-01-01T00:00:00" }'))).toEqual([
       "verified.at.no_offset",
     ]);
     expect(
       codes(
         warningsFor(
-          'sources:\n  - { resource: x, last_modified: "2026-01-01", usage_window: { from: "2026-01-01", to: never } }\n' +
+          'sources:\n  - { resource: x, last_modified: "2026-01-01T00:00:00", usage_window: { from: "2026-01-01", to: never } }\n' +
             'usage_window: { from: "2026-01-01T00:00:00Z", to: "2026-02-01T00:00:00" }',
         ),
       ),
     ).toEqual([
       "sources.last_modified.no_offset",
-      "usage_window.no_offset",
       "usage_window.no_offset",
       "usage_window.unparseable",
     ]);
@@ -590,7 +644,7 @@ describe("section citations", () => {
     const report = validateBundle(
       bundle({
         "a.md":
-          "---\ntype: note\nstatus: retired\nstale_after: never\ngenerated: 1\nsources: {}\n---\n\n[x](gone.md)\n",
+          "---\ntype: note\nstatus: retired\nstale_after: never\ngenerated: 1\nsources: 3\n---\n\n[x](gone.md)\n",
       }),
     );
     const sections = Object.fromEntries(report.warnings.map((w) => [w.code, w.section]));
@@ -599,6 +653,7 @@ describe("section citations", () => {
       "field.description.missing": "§4.1",
       "status.unknown": "§5.4",
       "stale_after.unparseable": "§5",
+      "concept.stale": "§5.5",
       "generated.malformed": "§5.2",
       "sources.malformed": "§5.1",
       "link.broken": "§6.1",
@@ -651,7 +706,8 @@ describe("§5.5 — staleness", () => {
         { now },
       );
       expect(has(report.warnings, "stale_after.unparseable")).toBe(true);
-      expect(has(report.warnings, "concept.stale")).toBe(false);
+      // §5.5: a value that does not parse is never fresh.
+      expect(has(report.warnings, "concept.stale")).toBe(true);
     }
   });
 });
@@ -659,16 +715,16 @@ describe("§5.5 — staleness", () => {
 describe("report shape", () => {
   let report: ValidationReport;
   const dir = bundle({
-    "index.md": '---\nokf_version: "0.2"\n---\n\n# Bundle\n\n* [A](DOC/a.md) - a\n',
+    "index.md": '---\nokf_version: "0.3"\n---\n\n# Bundle\n\n* [A](DOC/a.md) - a\n',
     "log.md": "## 2026-01-01\n\n- created\n",
     "DOC/a.md": CONCEPT,
-    "DOC/b.md": "no frontmatter here\n",
+    "DOC/b.md": "---\ntype: [unclosed\n---\n",
   });
 
   it("counts each kind of file and separates errors from warnings", () => {
     report = validateBundle(dir);
     expect(report.bundle).toBe(dir);
-    expect(report.counts).toEqual({ concepts: 2, indexes: 1, logs: 1 });
+    expect(report.counts).toEqual({ concepts: 1, indexes: 1, logs: 1 });
     expect(report.conformant).toBe(false);
     expect(report.errors).toHaveLength(1);
     expect(report.errors[0]?.file).toBe("DOC/b.md");
@@ -686,10 +742,10 @@ describe("report shape", () => {
 
   it("renders a human-readable summary", () => {
     const text = formatReport(report);
-    expect(text).toContain("2 concepts, 1 index files, 1 log files");
+    expect(text).toContain("1 concepts, 1 index files, 1 log files");
     expect(text).toContain("NOT CONFORMANT");
     expect(formatReport(validateBundle(bundle({ "a.md": CONCEPT })))).toContain(
-      "CONFORMANT with OKF v0.2",
+      "CONFORMANT with OKF v0.3",
     );
   });
 });
@@ -732,7 +788,7 @@ describe("--strict --allow", () => {
       bundle({
         "a.md": fm('stale_after: "2026-01-01T00:00:00Z"'),
         "b.md": fm('generated: { by: "nobody", at: "2026-01-01T00:00:00Z" }'),
-        "index.md": '---\nokf_version: "0.2"\n---\n\n# Docs\n\n* [A](a.md) - D\n* [B](b.md) - D\n',
+        "index.md": '---\nokf_version: "0.3"\n---\n\n# Docs\n\n* [A](a.md) - D\n* [B](b.md) - D\n',
       }),
       { now: new Date("2026-06-01T00:00:00Z") },
     );
@@ -826,5 +882,188 @@ describe("orphans (opt-in, advisory)", () => {
       { orphans: { idField: "key", relationFields: ["supersedes"] } },
     );
     expect(orphans(report)).toEqual([]);
+  });
+});
+
+describe("§6, §6.2 — path fields resolve from the file's directory", () => {
+  const INDEX = (version: string) =>
+    `${version}# Bundle\n\n* [A](a.md) - a\n`;
+  const V3 = '---\nokf_version: "0.3"\n---\n\n';
+  const V2 = '---\nokf_version: "0.2"\n---\n\n';
+  const comp = (fields: string) => `---\ntype: note\ntitle: T\ndescription: D\n${fields}---\n`;
+  const pathCodes = (r: ValidationReport) => r.warnings.filter((w) => w.code.startsWith("path.")).map((w) => w.code);
+
+  it("follows a leading / from the root and a bare or ./ path from the file's directory", () => {
+    const report = validateBundle(
+      bundle({
+        "index.md": INDEX(V3),
+        "refs/run.py": "",
+        "x/a.md": comp("computation: ../refs/run.py\nexecutor: { resource: ./run.md }\nattester: { resource: /refs/run.py }\n"),
+        "x/run.md": CONCEPT,
+      }),
+    );
+    expect(pathCodes(report)).toEqual([]);
+  });
+
+  it("warns when a bare path exists only from the bundle root, in a 0.3 bundle", () => {
+    const files = { "refs/run.py": "", "x/a.md": comp("computation: refs/run.py\n") };
+    const report = validateBundle(bundle({ "index.md": INDEX(V3), ...files }));
+    expect(report.conformant).toBe(true);
+    expect(pathCodes(report)).toEqual(["path.root_relative"]);
+    expect(report.warnings.find((w) => w.code === "path.root_relative")?.message).toContain("`/refs/run.py`");
+  });
+
+  it("falls back to the bundle root in a 0.2 bundle, and in one with no version (§12.1)", () => {
+    const files = { "refs/run.py": "", "x/a.md": comp("computation: refs/run.py\nattester: { resource: refs/run.py }\n") };
+    expect(pathCodes(validateBundle(bundle({ "index.md": INDEX(V2), ...files })))).toEqual([]);
+    expect(pathCodes(validateBundle(bundle({ "index.md": INDEX(""), ...files })))).toEqual([]);
+    expect(pathCodes(validateBundle(bundle({ ...files })))).toEqual([]);
+  });
+
+  it("prefers the file's directory over the root, even in a 0.2 bundle", () => {
+    const files = { "refs/run.py": "", "x/refs/run.py": "", "x/a.md": comp("computation: refs/run.py\n") };
+    expect(pathCodes(validateBundle(bundle({ "index.md": INDEX(V2), ...files })))).toEqual([]);
+  });
+
+  it("warns about a computation, executor or attester path that resolves to no file", () => {
+    const report = validateBundle(
+      bundle({
+        "index.md": INDEX(V3),
+        "a.md": comp("computation: nope.sql\nexecutor: { resource: ./nope.md }\nattester: { resource: ../outside.py }\n"),
+      }),
+    );
+    expect(pathCodes(report).sort()).toEqual(["path.outside_bundle", "path.unresolved", "path.unresolved"]);
+  });
+
+  it("does not follow URIs or scope descriptors in resource and sources[].resource", () => {
+    const report = validateBundle(
+      bundle({
+        "index.md": INDEX(V3),
+        "a.md": comp(
+          "resource: bigquery://proj/ds/tbl\nsources:\n  - resource: https://example.com/x\n  - resource: all queries in BigQuery project X\n  - resource: acme.sales.orders\n",
+        ),
+      }),
+    );
+    expect(pathCodes(report)).toEqual([]);
+  });
+
+  it("checks sources[].resource when it is written as a path", () => {
+    const report = validateBundle(
+      bundle({ "index.md": INDEX(V3), "a.md": comp("sources:\n  - resource: ./gone.md\n  - resource: /a.md\n") }),
+    );
+    expect(pathCodes(report)).toEqual(["path.unresolved"]);
+  });
+});
+
+describe("§5.4 — superseded_by", () => {
+  const fm = (lines: string) => `---\ntype: note\ntitle: T\ndescription: D\n${lines}---\n`;
+  const supCodes = (files: Record<string, string>) =>
+    validateBundle(bundle(files)).warnings.filter((w) => w.code.startsWith("superseded_by") || w.code.startsWith("path.")).map((w) => w.code);
+
+  it("accepts a path to a concept, relative or from the root", () => {
+    expect(supCodes({ "old/a.md": fm("status: deprecated\nsuperseded_by: ../new/b.md\n"), "new/b.md": CONCEPT })).toEqual([]);
+    expect(supCodes({ "old/a.md": fm("status: deprecated\nsuperseded_by: /new/b.md\n"), "new/b.md": CONCEPT })).toEqual([]);
+  });
+
+  it("warns when the target is missing, is not a concept, or the status is not deprecated", () => {
+    expect(supCodes({ "a.md": fm("status: deprecated\nsuperseded_by: gone.md\n") })).toEqual(["path.unresolved"]);
+    expect(supCodes({ "a.md": fm("status: deprecated\nsuperseded_by: README.md\n"), "README.md": "# Readme\n" })).toEqual([
+      "superseded_by.not_concept",
+    ]);
+    expect(supCodes({ "a.md": fm("superseded_by: b.md\n"), "b.md": CONCEPT })).toEqual(["superseded_by.not_deprecated"]);
+    expect(supCodes({ "a.md": fm("status: deprecated\nsuperseded_by: [b.md]\n"), "b.md": CONCEPT })).toEqual([
+      "superseded_by.malformed",
+    ]);
+  });
+
+  it("uses the root fallback for a 0.2 bundle", () => {
+    const files = { "old/a.md": fm("status: deprecated\nsuperseded_by: new/b.md\n"), "new/b.md": CONCEPT };
+    expect(supCodes({ "index.md": '---\nokf_version: "0.2"\n---\n\n# B\n\n* [A](old/a.md) - a\n', ...files })).toEqual([]);
+    expect(supCodes({ "index.md": '---\nokf_version: "0.3"\n---\n\n# B\n\n* [A](old/a.md) - a\n', ...files })).toEqual([
+      "path.root_relative",
+    ]);
+  });
+
+  it("warns that an unknown status is not stable, and keeps the raw value", () => {
+    const w = validateBundle(bundle({ "a.md": fm("status: retired\n") })).warnings.find((x) => x.code === "status.unknown");
+    expect(w?.message).toContain('"retired"');
+    expect(w?.message).toContain("not `stable`");
+  });
+});
+
+describe("§5.2, §7, §10.2, §11.2 — entries, actors and empty values", () => {
+  const fm = (lines: string) => `---\ntype: note\ntitle: T\ndescription: D\n${lines}---\n`;
+  const warningsFor = (lines: string, type = "note") =>
+    validateBundle(bundle({ "a.md": fm(lines).replace("type: note", `type: ${type}`) })).warnings
+      .filter((w) => w.code !== "index.missing")
+      .map((w) => w.code);
+
+  it("accepts the team: actor scheme and other schemes", () => {
+    expect(warningsFor('generated: { by: "team:finance-fpa", at: "2026-01-01T00:00:00Z" }\nverified: { by: "team:x", at: "2026-01-02T00:00:00Z" }\n')).toEqual([]);
+    expect(warningsFor('sources:\n  - { resource: x, author: "team:finance-fpa" }\n')).toEqual([]);
+    expect(warningsFor("sources:\n  - { resource: x, author: nobody }\n")).toEqual(["sources.author.actor"]);
+  });
+
+  it("requires by and at in a verified event", () => {
+    expect(warningsFor('verified: { by: "human:a" }\n')).toEqual(["verified.at.missing"]);
+    expect(warningsFor('verified: [{ at: "2026-01-01T00:00:00Z" }]\n')).toEqual(["verified.by.missing"]);
+  });
+
+  it("requires name and type in a parameters entry of an Attested Computation", () => {
+    const ok = "runtime: bigquery\nparameters:\n  - { name: year, type: integer, required: true }\n";
+    expect(warningsFor(ok, "Attested Computation")).toEqual([]);
+    expect(warningsFor("runtime: bigquery\nparameters:\n  - { name: year }\n  - { type: date }\n", "Attested Computation")).toEqual([
+      "parameters.name.missing",
+      "parameters.type.missing",
+    ]);
+    // A single entry is a list with one item (§11.2 rule 2).
+    expect(warningsFor("runtime: bigquery\nparameters: { name: year }\n", "Attested Computation")).toEqual(["parameters.type.missing"]);
+  });
+
+  it("treats null, empty strings and empty lists as absent keys, and one source as a list", () => {
+    expect(warningsFor('stale_after:\nstatus: ""\nverified: []\nsources: []\nsuperseded_by: null\n')).toEqual([]);
+    expect(warningsFor("sources: { resource: x }\n")).toEqual([]);
+  });
+});
+
+describe("§4.1 — extension keys", () => {
+  it("never warns about x-* keys, at any level, or about other unknown keys", () => {
+    const report = validateBundle(
+      bundle({
+        "index.md": '---\nokf_version: "0.3"\nx-acme-owner: data\n---\n\n# B\n\n* [A](a.md) - a\n',
+        "a.md":
+          "---\ntype: note\ntitle: T\ndescription: D\nx-acme-owner: finance\nx-acme-nested: { a: 1 }\nwhatever: 1\n" +
+          'generated: { by: "agent/1", at: "2026-01-01T00:00:00Z", x-acme-run: 7 }\n' +
+          'verified: [{ by: "human:a", at: "2026-01-02T00:00:00Z", x-acme-note: ok }]\n' +
+          "sources:\n  - { resource: https://example.com, x-acme-weight: 2 }\n---\n",
+      }),
+    );
+    expect(report.errors).toEqual([]);
+    expect(report.warnings).toEqual([]);
+  });
+});
+
+describe("§9 — log.md has no frontmatter", () => {
+  it("rejects frontmatter in log.md", () => {
+    const report = validateBundle(bundle({ "log.md": "---\ntype: log\n---\n\n## 2026-01-01\n\n- x\n" }));
+    expect(report.conformant).toBe(false);
+    expect(report.errors).toEqual([expect.objectContaining({ code: "log.frontmatter.present", section: "§9", file: "log.md" })]);
+  });
+
+  it("accepts a log.md without it", () => {
+    expect(validateBundle(bundle({ "log.md": "## 2026-01-01\n\n- x\n" })).errors).toEqual([]);
+  });
+});
+
+describe("§12 — okf_version 0.2 and no version are accepted", () => {
+  it("accepts 0.2 and 0.3 without a version warning, and the declaration's absence as a warning only", () => {
+    for (const v of ["0.2", "0.3"]) {
+      const r = validateBundle(bundle({ "index.md": `---\nokf_version: "${v}"\n---\n\n# B\n\n* [A](a.md) - a\n`, "a.md": CONCEPT }));
+      expect(r.conformant).toBe(true);
+      expect(r.warnings).toEqual([]);
+    }
+    const none = validateBundle(bundle({ "index.md": "# B\n\n* [A](a.md) - a\n", "a.md": CONCEPT }));
+    expect(none.conformant).toBe(true);
+    expect(codes(none.warnings)).toEqual(["okf_version.missing"]);
   });
 });

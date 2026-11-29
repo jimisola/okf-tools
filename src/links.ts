@@ -239,3 +239,35 @@ export function resolveBundleTarget(
   const rel = path.relative(root, resolved);
   return rel === "" || rel.startsWith("..") || path.isAbsolute(rel) ? undefined : resolved;
 }
+
+/**
+ * §6, §6.2: the absolute path a path field value points at, or `undefined`
+ * when it is not an in-bundle path: a URI with a scheme, a value with
+ * whitespace (a scope descriptor, §5.1), or a location outside `root`.
+ * A value without a leading `/` resolves from the directory of `fromFile`;
+ * with `legacy` (a bundle of OKF 0.2 or earlier, or with no version, §12.1) and
+ * no file there, it falls back to the bundle root. `exists` tests for a file.
+ */
+export function resolvePathField(
+  root: string,
+  fromFile: string,
+  value: string,
+  options: { legacy: boolean; exists: (abs: string) => boolean },
+): string | undefined {
+  const raw = value.trim();
+  if (HAS_SCHEME.test(raw) || raw.startsWith("//") || /\s/.test(raw)) return undefined;
+  const written = raw.replace(/[#?].*$/, "");
+  if (written === "") return undefined;
+  let target = written;
+  try {
+    target = decodeURIComponent(written);
+  } catch {
+    // Malformed percent-encoding: keep the value as written.
+  }
+  const resolved = resolveBundleTarget(root, fromFile, target);
+  if (options.legacy && !target.startsWith("/") && !(resolved !== undefined && options.exists(resolved))) {
+    const fromRoot = resolveBundleTarget(root, fromFile, `/${target}`);
+    if (fromRoot !== undefined && options.exists(fromRoot)) return fromRoot;
+  }
+  return resolved;
+}

@@ -8,7 +8,7 @@ import { generate } from "./generate.js";
 
 const USAGE =
   "usage: cli.ts <bundleDir> <outFile> [--config viewer.config.json]\n" +
-  "       (to check a bundle for OKF v0.2 conformance, see validate-cli.ts)";
+  "       (to check a bundle for OKF v0.3 conformance, see validate-cli.ts)";
 
 function main(argv: string[]): number {
   const positional: string[] = [];

@@ -274,7 +274,7 @@ describe("details-panel empty state: Overview vs Index", () => {
   mkdirSync(path.join(INDEXED, "DOC"), { recursive: true });
   writeFileSync(
     path.join(INDEXED, "index.md"),
-    '---\nokf_version: "0.2"\n---\n\n# Bundle overview\n\nHow to read this corpus.\n\n* [First doc](DOC/DOC.001.md) - the entry point\n* [Change log](log.md) - not a concept\n',
+    '---\nokf_version: "0.3"\n---\n\n# Bundle overview\n\nHow to read this corpus.\n\n* [First doc](DOC/DOC.001.md) - the entry point\n* [Change log](log.md) - not a concept\n',
   );
   writeFileSync(path.join(INDEXED, "log.md"), "## 2026-08-28\n\nEntry.\n");
   writeFileSync(
@@ -618,7 +618,7 @@ describe("the Overview folds into sections", () => {
   writeFileSync(
     path.join(FOLDED, "index.md"),
     [
-      '---\nokf_version: "0.2"\n---\n',
+      '---\nokf_version: "0.3"\n---\n',
       "# Corpus front page\n",
       "How to read this corpus.\n",
       "## Principles\n",
@@ -741,7 +741,7 @@ describe("the Overview folds into sections", () => {
     mkdirSync(path.join(FLAT, "DOC"), { recursive: true });
     writeFileSync(
       path.join(FLAT, "index.md"),
-      '---\nokf_version: "0.2"\n---\n\n# Flat front page\n\nOne list:\n\n* [First doc](DOC/DOC.001.md)\n',
+      '---\nokf_version: "0.3"\n---\n\n# Flat front page\n\nOne list:\n\n* [First doc](DOC/DOC.001.md)\n',
     );
     writeFileSync(
       path.join(FLAT, "DOC", "DOC.001.md"),
@@ -766,7 +766,7 @@ describe("the Overview groups on frontmatter when groupings are configured", () 
   mkdirSync(path.join(GROUPED, "DOC"), { recursive: true });
   writeFileSync(
     path.join(GROUPED, "index.md"),
-    '---\nokf_version: "0.2"\n---\n\n# Corpus front page\n\nHow to read this corpus.\n\n## Everything\n\n* [One](DOC/DOC.001.md)\n',
+    '---\nokf_version: "0.3"\n---\n\n# Corpus front page\n\nHow to read this corpus.\n\n## Everything\n\n* [One](DOC/DOC.001.md)\n',
   );
   const doc = (id: string, type: string, domain: string, owner = "core") =>
     writeFileSync(

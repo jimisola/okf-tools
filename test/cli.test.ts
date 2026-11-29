@@ -93,7 +93,7 @@ describe("validate cli --orphans", () => {
     mkdirSync(dir, { recursive: true });
     const page = (title: string, body: string) =>
       `---\ntype: note\ntitle: ${title}\ndescription: D\ngenerated: { by: "human:ana", at: "2026-01-01T00:00:00Z" }\n---\n\n${body}\n`;
-    writeFileSync(path.join(dir, "index.md"), '---\nokf_version: "0.2"\n---\n\n# Docs\n\n* [A](a.md) - D\n* [B](b.md) - D\n');
+    writeFileSync(path.join(dir, "index.md"), '---\nokf_version: "0.3"\n---\n\n# Docs\n\n* [A](a.md) - D\n* [B](b.md) - D\n');
     writeFileSync(path.join(dir, "a.md"), page("A", "See [B](b.md)."));
     writeFileSync(path.join(dir, "b.md"), page("B", "Text."));
     expect(validate([dir, "--strict"]).status).toBe(0);
