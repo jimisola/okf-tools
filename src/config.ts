@@ -71,6 +71,9 @@ export interface ViewerConfig {
    * Facet filter groups. Config entries may be plain frontmatter keys
    * (strings) or {key, widget?, label?} objects; both normalize to
    * FacetConfig. Selected values OR within a facet, AND across facets.
+   * A key ending in `*` is a prefix pattern that the viewer expands to every
+   * matching frontmatter key in the bundle, e.g. `"x-*"` for the extension
+   * keys (OKF §4.1). Opt-in: the default is `type` only.
    */
   facets: FacetConfig[];
   /** Optional legend annotations, rendered as `policy (must)`. */

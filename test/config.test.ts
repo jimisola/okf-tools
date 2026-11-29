@@ -104,3 +104,11 @@ describe("searchText", () => {
     expect(text).not.toContain("alpha policy");
   });
 });
+
+describe("facets: prefix patterns", () => {
+  it("keeps an x-* entry as written for the viewer to expand, and leaves the default alone", () => {
+    expect(resolveConfig({ facets: ["type", "x-*"] }).facets).toEqual([{ key: "type" }, { key: "x-*" }]);
+    expect(resolveConfig({}).facets).toEqual([{ key: "type" }]);
+  });
+});
+

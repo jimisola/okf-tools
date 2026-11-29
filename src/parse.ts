@@ -14,6 +14,8 @@ export interface BundleNode {
   in: number;
   /** Citations made (edges leaving this node). */
   out: number;
+  /** Id of the concept `superseded_by` resolves to (§5.4), when it resolves to one. */
+  supersededBy?: string;
 }
 
 /**
@@ -254,9 +256,11 @@ export function parseBundle(
       const resolved = resolveBundleTarget(root, abs, link);
       addEdge(node, resolved === undefined ? undefined : byFile.get(resolved));
     }
-    for (const { value } of pathFields(node.frontmatter)) {
+    for (const { label, value } of pathFields(node.frontmatter)) {
       const resolved = resolvePathField(root, abs, value, { legacy: legacyPaths, exists: isFile });
-      addEdge(node, resolved === undefined ? undefined : byFile.get(resolved));
+      const target = resolved === undefined ? undefined : byFile.get(resolved);
+      addEdge(node, target);
+      if (label === "superseded_by" && target && target !== node) node.supersededBy = target.id;
     }
     for (const field of relationFields) {
       for (const id of idList(node.frontmatter[field])) addEdge(node, byId.get(id));

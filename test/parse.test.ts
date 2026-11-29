@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { parseBundle, walkMarkdown } from "../src/parse.js";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/bundle", import.meta.url));
@@ -206,5 +206,98 @@ describe("bundle-absolute links (OKF v0.3 §6.1)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("OKF v0.3: concepts, path fields as edges, version fallback", () => {
+  const dirs: string[] = [];
+  afterAll(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  function make(files: Record<string, string>): string {
+    const dir = mkdtempSync(path.join(tmpdir(), "okf-v03-"));
+    dirs.push(dir);
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      writeFileSync(path.join(dir, rel), text);
+    }
+    return dir;
+  }
+  const c = (extra = "") => `---\ntype: note\n${extra}---\n\nBody.\n`;
+  const V3 = '---\nokf_version: "0.3"\n---\n\n';
+  const V2 = '---\nokf_version: "0.2"\n---\n\n';
+
+  it("makes only .md files with a non-empty type into nodes (§3.2)", () => {
+    const dir = make({
+      "a.md": c(),
+      "README.md": "# Readme\n",
+      "notes.md": "---\ntitle: No type\n---\n",
+      "empty.md": '---\ntype: ""\n---\n',
+      "nonstring.md": "---\ntype: [a]\n---\n",
+      "broken.md": "---\ntype: [unclosed\n---\n",
+      "list.md": "---\n- a\n---\n",
+      "image.png": "x",
+    });
+    expect(parseBundle(dir).nodes.map((n) => n.id)).toEqual(["a"]);
+  });
+
+  it("skips files and directories whose names start with a dot (§3.2)", () => {
+    const dir = make({ "a.md": c(), ".hidden.md": c(), ".git/b.md": c(), "sub/.c.md": c() });
+    expect(parseBundle(dir).nodes.map((n) => n.id)).toEqual(["a"]);
+    expect(walkMarkdown(dir).map((f) => path.basename(f))).toEqual(["a.md"]);
+  });
+
+  it("draws no edge to a file that is not a concept", () => {
+    const dir = make({ "a.md": c("computation: README.md\n") + "\n[r](README.md)\n", "README.md": "# Readme\n" });
+    expect(parseBundle(dir).edges).toEqual([]);
+  });
+
+  it("draws an edge for every path field that resolves to a concept (§6.4)", () => {
+    const dir = make({
+      "index.md": V3,
+      "x/a.md": c(
+        "resource: ../r.md\ncomputation: ./c.md\nexecutor: { resource: /e.md }\nattester: { resource: ../at.md }\n" +
+          "sources:\n  - resource: ../s.md\n  - resource: https://example.com\n  - resource: all queries in project X\nsuperseded_by: ../n.md\n",
+      ),
+      "r.md": c(),
+      "x/c.md": c(),
+      "e.md": c(),
+      "at.md": c(),
+      "s.md": c(),
+      "n.md": c(),
+    });
+    const bundle = parseBundle(dir);
+    expect(bundle.edges).toEqual(["at", "c", "e", "n", "r", "s"].map((t) => ["a", t]));
+    expect(bundle.nodes.find((n) => n.id === "a")?.supersededBy).toBe("n");
+    expect(bundle.nodes.find((n) => n.id === "n")?.supersededBy).toBeUndefined();
+  });
+
+  it("resolves a bare path from the file's directory, not the root, in a 0.3 bundle", () => {
+    const files = { "x/a.md": c("superseded_by: n.md\n"), "n.md": c(), "x/m.md": c() };
+    expect(parseBundle(make({ "index.md": V3, ...files })).edges).toEqual([]);
+    expect(parseBundle(make({ "index.md": V3, ...files, "x/n.md": c() })).edges).toEqual([["a", "n"]]);
+  });
+
+  it("falls back to the bundle root for a 0.2 bundle, and for one with no version (§12.1)", () => {
+    const files = { "x/a.md": c("superseded_by: n.md\n"), "n.md": c() };
+    expect(parseBundle(make({ "index.md": V2, ...files })).edges).toEqual([["a", "n"]]);
+    expect(parseBundle(make({ "index.md": "# Plain\n", ...files })).edges).toEqual([["a", "n"]]);
+    expect(parseBundle(make(files)).edges).toEqual([["a", "n"]]);
+    // The directory still wins when both exist.
+    const both = make({ "index.md": V2, ...files, "x/n.md": c() });
+    expect(parseBundle(both).edges).toEqual([["a", "n"]]);
+    expect(parseBundle(both).nodes.find((n) => n.id === "a")?.supersededBy).toBe("n");
+  });
+
+  it("exposes the root index's title, description and license", () => {
+    const dir = make({
+      "index.md": '---\nokf_version: "0.3"\ntitle: Acme\ndescription: Scope.\nlicense: CC-BY-4.0\nx-acme-owner: me\n---\n\n# I\n',
+      "a.md": c(),
+    });
+    expect(parseBundle(dir).index?.frontmatter).toMatchObject({
+      title: "Acme",
+      description: "Scope.",
+      license: "CC-BY-4.0",
+    });
   });
 });

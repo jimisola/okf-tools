@@ -82,6 +82,7 @@ export function generateHtml(bundle: Bundle, config: ViewerConfig): string {
       body: n.body,
       in: n.in,
       out: n.out,
+      ...(n.supersededBy !== undefined ? { supersededBy: n.supersededBy } : {}),
       search: searchText(n, config),
     })),
     edges: bundle.edges,
