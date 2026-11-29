@@ -349,8 +349,8 @@ describe("§12 — okf_version in the bundle-root index.md", () => {
     expect(w?.message).toContain('quote it: `okf_version: "0.3"`');
   });
 
-  it('warns on any value but the quoted strings "0.3" and "0.2", including an unquoted number', () => {
-    for (const value of ["0.3", "0.2", '"0.1"', '"1.0"']) {
+  it('warns on any value but the quoted string "0.3", including an unquoted number and "0.2"', () => {
+    for (const value of ["0.3", "0.2", '"0.2"', '"0.1"', '"1.0"']) {
       const report = root(`---\nokf_version: ${value}\n---\n\n`);
       expect(report.conformant, value).toBe(true);
       expect(codes(report.warnings), value).toEqual(["okf_version.unsupported"]);
@@ -925,24 +925,13 @@ describe("§6, §6.2 — path fields resolve from the file's directory", () => {
     expect(pathCodes(report)).toEqual([]);
   });
 
-  it("warns when a bare path exists only from the bundle root, in a 0.3 bundle", () => {
+  it("does not resolve a bare path from the bundle root, whatever version is declared", () => {
     const files = { "refs/run.py": "", "x/a.md": comp("computation: refs/run.py\n") };
-    const report = validateBundle(bundle({ "index.md": INDEX(V3), ...files }));
-    expect(report.conformant).toBe(true);
-    expect(pathCodes(report)).toEqual(["path.root_relative"]);
-    expect(report.warnings.find((w) => w.code === "path.root_relative")?.message).toContain("`/refs/run.py`");
-  });
-
-  it("falls back to the bundle root in a 0.2 bundle, and in one with no version (§12.1)", () => {
-    const files = { "refs/run.py": "", "x/a.md": comp("computation: refs/run.py\nattester: { resource: refs/run.py }\n") };
-    expect(pathCodes(validateBundle(bundle({ "index.md": INDEX(V2), ...files })))).toEqual([]);
-    expect(pathCodes(validateBundle(bundle({ "index.md": INDEX(""), ...files })))).toEqual([]);
-    expect(pathCodes(validateBundle(bundle({ ...files })))).toEqual([]);
-  });
-
-  it("prefers the file's directory over the root, even in a 0.2 bundle", () => {
-    const files = { "refs/run.py": "", "x/refs/run.py": "", "x/a.md": comp("computation: refs/run.py\n") };
-    expect(pathCodes(validateBundle(bundle({ "index.md": INDEX(V2), ...files })))).toEqual([]);
+    for (const index of [INDEX(V3), INDEX(V2), INDEX(""), undefined]) {
+      const report = validateBundle(bundle(index === undefined ? files : { "index.md": index, ...files }));
+      expect(report.conformant).toBe(true);
+      expect(pathCodes(report)).toEqual(["path.unresolved"]);
+    }
   });
 
   it("warns about a computation, executor or attester path that resolves to no file", () => {
@@ -996,11 +985,10 @@ describe("§5.4 — superseded_by", () => {
     ]);
   });
 
-  it("uses the root fallback for a 0.2 bundle", () => {
+  it("does not use the root fallback", () => {
     const files = { "old/a.md": fm("status: deprecated\nsuperseded_by: new/b.md\n"), "new/b.md": CONCEPT };
-    expect(supCodes({ "index.md": '---\nokf_version: "0.2"\n---\n\n# B\n\n* [A](old/a.md) - a\n', ...files })).toEqual([]);
     expect(supCodes({ "index.md": '---\nokf_version: "0.3"\n---\n\n# B\n\n* [A](old/a.md) - a\n', ...files })).toEqual([
-      "path.root_relative",
+      "path.unresolved",
     ]);
   });
 
@@ -1075,13 +1063,15 @@ describe("§9 — log.md has no frontmatter", () => {
   });
 });
 
-describe("§12 — okf_version 0.2 and no version are accepted", () => {
-  it("accepts 0.2 and 0.3 without a version warning, and the declaration's absence as a warning only", () => {
-    for (const v of ["0.2", "0.3"]) {
-      const r = validateBundle(bundle({ "index.md": `---\nokf_version: "${v}"\n---\n\n# B\n\n* [A](a.md) - a\n`, "a.md": CONCEPT }));
-      expect(r.conformant).toBe(true);
-      expect(r.warnings).toEqual([]);
-    }
+describe("§12 — only okf_version 0.3 is supported", () => {
+  it("accepts 0.3 silently, warns on 0.2, and warns only when the declaration is absent", () => {
+    const idx = (v: string) => `---\nokf_version: "${v}"\n---\n\n# B\n\n* [A](a.md) - a\n`;
+    const ok = validateBundle(bundle({ "index.md": idx("0.3"), "a.md": CONCEPT }));
+    expect(ok.conformant).toBe(true);
+    expect(ok.warnings).toEqual([]);
+    const old = validateBundle(bundle({ "index.md": idx("0.2"), "a.md": CONCEPT }));
+    expect(old.conformant).toBe(true);
+    expect(codes(old.warnings)).toEqual(["okf_version.unsupported"]);
     const none = validateBundle(bundle({ "index.md": "# B\n\n* [A](a.md) - a\n", "a.md": CONCEPT }));
     expect(none.conformant).toBe(true);
     expect(codes(none.warnings)).toEqual(["okf_version.missing"]);

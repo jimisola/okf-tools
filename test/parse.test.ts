@@ -238,7 +238,7 @@ describe("OKF v0.3: concepts, path fields as edges, version fallback", () => {
   }
   const c = (extra = "") => `---\ntype: note\n${extra}---\n\nBody.\n`;
   const V3 = '---\nokf_version: "0.3"\n---\n\n';
-  const V2 = '---\nokf_version: "0.2"\n---\n\n';
+  const V2 = '---\nokf_version: "0.2"\n---\n\n'; // read like any other version: no fallback
 
   it("makes only .md files with a non-empty type into nodes (§3.2)", () => {
     const dir = make({
@@ -291,15 +291,12 @@ describe("OKF v0.3: concepts, path fields as edges, version fallback", () => {
     expect(parseBundle(make({ "index.md": V3, ...files, "x/n.md": c() })).edges).toEqual([["a", "n"]]);
   });
 
-  it("falls back to the bundle root for a 0.2 bundle, and for one with no version (§12.1)", () => {
+  it("never falls back to the bundle root, whatever version the bundle declares", () => {
     const files = { "x/a.md": c("superseded_by: n.md\n"), "n.md": c() };
-    expect(parseBundle(make({ "index.md": V2, ...files })).edges).toEqual([["a", "n"]]);
-    expect(parseBundle(make({ "index.md": "# Plain\n", ...files })).edges).toEqual([["a", "n"]]);
-    expect(parseBundle(make(files)).edges).toEqual([["a", "n"]]);
-    // The directory still wins when both exist.
-    const both = make({ "index.md": V2, ...files, "x/n.md": c() });
-    expect(parseBundle(both).edges).toEqual([["a", "n"]]);
-    expect(parseBundle(both).nodes.find((n) => n.id === "a")?.supersededBy).toBe("n");
+    for (const index of [V2, V3, "# Plain\n"]) {
+      expect(parseBundle(make({ "index.md": index, ...files })).edges).toEqual([]);
+    }
+    expect(parseBundle(make(files)).edges).toEqual([]);
   });
 
   it("exposes the root index's title, description and license", () => {

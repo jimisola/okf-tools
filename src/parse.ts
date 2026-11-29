@@ -126,30 +126,6 @@ export function isConcept(fm: FrontmatterResult, typeField = "type"): boolean {
   return typeof type === "string" && type.trim() !== "";
 }
 
-/**
- * The `okf_version` a bundle-root `index.md` declares, as text; `undefined`
- * when there is none (no index, no frontmatter, or an empty value).
- */
-export function declaredVersion(index: Record<string, unknown> | undefined): string | undefined {
-  const v = index?.["okf_version"];
-  if (typeof v === "string" && v.trim() !== "") return v.trim();
-  if (typeof v === "number") return String(v);
-  return undefined;
-}
-
-/**
- * §6.2, §12.1: whether a path field without a leading `/` may fall back to the
- * bundle root. True for a bundle that declares `okf_version` 0.2 or earlier,
- * or none. A version this code cannot read as `<major>.<minor>` gets no fallback.
- */
-export function usesLegacyPaths(version: string | undefined): boolean {
-  if (version === undefined) return true;
-  const m = /^(\d+)\.(\d+)/.exec(version);
-  if (!m) return false;
-  const [major, minor] = [Number(m[1]), Number(m[2])];
-  return major === 0 && minor <= 2;
-}
-
 /** A path field and where it sits in the frontmatter, e.g. `sources[1].resource`. */
 export interface PathField {
   label: string;
@@ -212,7 +188,6 @@ export function parseBundle(
 ): Bundle {
   const root = path.resolve(bundleDir);
   const index = readBundleIndex(root);
-  const legacyPaths = usesLegacyPaths(declaredVersion(index?.frontmatter));
   const files: string[] = [];
 
   const byFile = new Map<string, BundleNode>(); // resolved abs path -> node
@@ -258,7 +233,7 @@ export function parseBundle(
       addEdge(node, resolved === undefined ? undefined : byFile.get(resolved));
     }
     for (const { label, value } of pathFields(node.frontmatter)) {
-      const resolved = resolvePathField(root, abs, value, { legacy: legacyPaths, exists: isFile });
+      const resolved = resolvePathField(root, abs, value);
       const target = resolved === undefined ? undefined : byFile.get(resolved);
       addEdge(node, target);
       if (label === "superseded_by" && target && target !== node) node.supersededBy = target.id;

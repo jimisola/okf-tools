@@ -8,8 +8,8 @@ bundles — directories of markdown files with YAML frontmatter.
 | **Validator** | Checks a bundle against the OKF v0.3 §11 conformance rules and reports everything else as advice. Text or JSON. | `src/validate-cli.ts` (library: `src/validate.ts`) |
 | **Viewer** | Extracts the citation graph and generates **one self-contained HTML file** — force layout, filter chips, search, impact analysis, in-pane reader. | `src/cli.ts` (library: `src/generate.ts`) |
 
-Both target OKF v0.3. Bundles that declare `okf_version: "0.2"`, or no version,
-are still read, with the v0.2 fallback for bare path fields (see below).
+Both support OKF v0.3 only; there is no v0.2 compatibility mode. A bundle that
+declares another `okf_version` still gets read, best-effort, with a warning.
 
 Point either at any directory of frontmatter-bearing markdown — a documentation
 set, an architecture-decision log, a research bibliography, a policy
@@ -117,21 +117,18 @@ that states the rule:
 | §5.5 | an elapsed `stale_after` (stale when now ≥ `stale_after`), or one that does not parse, which is never fresh |
 | §6 | (with `--orphans`, advisory rather than a spec rule) a concept no other concept links to |
 | §6.1 | a broken link |
-| §6.2 | a path field (`computation`, `executor.resource`, `attester.resource`, `superseded_by`, or a `resource` written as a path) that resolves to no file (`path.unresolved`) or outside the bundle (`path.outside_bundle`); a bare path that exists only from the bundle root (`path.root_relative`) |
+| §6.2 | a path field (`computation`, `executor.resource`, `attester.resource`, `superseded_by`, or a `resource` written as a path) that resolves to no file (`path.unresolved`) or outside the bundle (`path.outside_bundle`) |
 | §7 | an actor (`generated.by`, `verified[].by`, `sources[].author`) that is neither `<scheme>:<id>` (`human:`, `team:`, `process:`, …) nor `<producer>/<version>` |
 | §8 | a missing root `index.md`, an index entry that is not `* [Title](url) - description` |
 | §9 | out-of-order log entries |
 | §10.2 | a `type: Attested Computation` concept with no `runtime`, or a `parameters` entry without `name` or `type` |
-| §12 | a bundle-root `index.md` that declares no `okf_version`, or a value other than the quoted strings `"0.3"` and `"0.2"` (the bundle is still read best-effort) |
+| §12 | a bundle-root `index.md` that declares no `okf_version`, or a value other than the quoted string `"0.3"` (the bundle is still read best-effort) |
 
 A bare `verified:` mapping is treated as a one-element list (§5.2), and so is a
 single `sources` or `parameters` entry; null, empty and `[]` values count as
 absent (§11.2). Links and path fields may be relative or bundle-absolute
 (`/dir/doc.md`); a value without a leading `/` resolves from the directory of
-its file (§6). **v0.2 fallback (§6.2, §12.1):** in a bundle that declares
-`okf_version` 0.2 or earlier, or none, a path field without a leading `/` that
-resolves to no file from the file's directory is tried from the bundle root.
-A 0.3 bundle gets the `path.root_relative` warning instead.
+its file (§6).
 
 **Extension keys (§4.1).** Keys named `x-<producer>-<name>` are valid at every
 level, including inside `sources` entries, `generated`, `verified` and the
