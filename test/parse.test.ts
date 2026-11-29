@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { parseBundle, walkMarkdown } from "../src/parse.js";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/bundle", import.meta.url));
@@ -68,11 +68,24 @@ describe("parseBundle", () => {
   });
 });
 
-describe("reserved filenames (OKF v0.2 §3.1)", () => {
+describe("configured typeField", () => {
+  it("discovers concepts by the configured field, defaulting to `type`", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "okf-typefield-"));
+    try {
+      writeFileSync(path.join(dir, "a.md"), "---\nid: A\nkind: note\n---\n\nBody.\n");
+      expect(parseBundle(dir).nodes).toEqual([]);
+      expect(parseBundle(dir, "id", [], "kind").nodes.map((n) => n.id)).toEqual(["A"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("reserved filenames (OKF v0.3 §3.1)", () => {
   it("walks reserved files but never makes them concepts", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "okf-reserved-"));
     try {
-      writeFileSync(path.join(dir, "index.md"), '---\nokf_version: "0.2"\n---\n\n* [A](a.md) - x\n');
+      writeFileSync(path.join(dir, "index.md"), '---\nokf_version: "0.3"\n---\n\n* [A](a.md) - x\n');
       writeFileSync(path.join(dir, "log.md"), "## 2026-08-28\n\nEntry.\n");
       writeFileSync(path.join(dir, "a.md"), "---\nid: A\ntype: note\n---\n\nBody.\n");
       expect(parseBundle(dir).nodes.map((n) => n.id)).toEqual(["A"]);
@@ -98,7 +111,7 @@ describe("reserved filenames (OKF v0.2 §3.1)", () => {
   });
 });
 
-describe("bundle-root index.md (OKF v0.2 §8)", () => {
+describe("bundle-root index.md (OKF v0.3 §8)", () => {
   function withBundle(build: (dir: string) => void) {
     const dir = mkdtempSync(path.join(tmpdir(), "okf-index-"));
     try {
@@ -114,11 +127,11 @@ describe("bundle-root index.md (OKF v0.2 §8)", () => {
     const bundle = withBundle((dir) =>
       writeFileSync(
         path.join(dir, "index.md"),
-        '---\nokf_version: "0.2"\ntitle: The Bundle\n---\n\n# Welcome\n\n* [A](a.md) - the one concept\n',
+        '---\nokf_version: "0.3"\ntitle: The Bundle\n---\n\n# Welcome\n\n* [A](a.md) - the one concept\n',
       ),
     );
     expect(bundle.index?.frontmatter).toEqual({
-      okf_version: "0.2",
+      okf_version: "0.3",
       title: "The Bundle",
     });
     expect(bundle.index?.body).toContain("# Welcome");
@@ -143,7 +156,7 @@ describe("bundle-root index.md (OKF v0.2 §8)", () => {
   });
 });
 
-describe("bundle-absolute links (OKF v0.2 §6.1)", () => {
+describe("bundle-absolute links (OKF v0.3 §6.1)", () => {
   it("resolves a leading / against the bundle root, not the filesystem root", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "okf-abs-"));
     try {
@@ -169,10 +182,10 @@ describe("bundle-absolute links (OKF v0.2 §6.1)", () => {
       mkdirSync(path.join(dir, "REF"));
       writeFileSync(
         path.join(dir, "DOC", "A.md"),
-        "---\nid: A\n---\n\n[b](/REF/B.md) [c][c] `[d](D.md)`\n\n```\n[d](D.md)\n```\n\n[c]: ../REF/C.md\n",
+        "---\ntype: note\nid: A\n---\n\n[b](/REF/B.md) [c][c] `[d](D.md)`\n\n```\n[d](D.md)\n```\n\n[c]: ../REF/C.md\n",
       );
-      for (const id of ["B", "C"]) writeFileSync(path.join(dir, "REF", `${id}.md`), `---\nid: ${id}\n---\n\nBody.\n`);
-      writeFileSync(path.join(dir, "DOC", "D.md"), "---\nid: D\n---\n\nBody.\n");
+      for (const id of ["B", "C"]) writeFileSync(path.join(dir, "REF", `${id}.md`), `---\ntype: note\nid: ${id}\n---\n\nBody.\n`);
+      writeFileSync(path.join(dir, "DOC", "D.md"), "---\ntype: note\nid: D\n---\n\nBody.\n");
       expect(parseBundle(dir).edges).toEqual([
         ["A", "B"],
         ["A", "C"],
@@ -185,8 +198,8 @@ describe("bundle-absolute links (OKF v0.2 §6.1)", () => {
   it("draws an edge to a file whose link has a literal % (malformed percent-encoding)", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "okf-percent-"));
     try {
-      writeFileSync(path.join(dir, "A.md"), "---\nid: A\n---\n\n[x](100%.md)\n");
-      writeFileSync(path.join(dir, "100%.md"), "---\nid: P\n---\n\nBody.\n");
+      writeFileSync(path.join(dir, "A.md"), "---\ntype: note\nid: A\n---\n\n[x](100%.md)\n");
+      writeFileSync(path.join(dir, "100%.md"), "---\ntype: note\nid: P\n---\n\nBody.\n");
       expect(parseBundle(dir).edges).toEqual([["A", "P"]]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -196,8 +209,8 @@ describe("bundle-absolute links (OKF v0.2 §6.1)", () => {
   it("draws edges from relationFields, a single id or a list, unknown ids and self dropped", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "okf-relations-"));
     try {
-      writeFileSync(path.join(dir, "A.md"), "---\nid: A\nreplaces: B\nseeAlso: [C, A, nope]\n---\n\nBody.\n");
-      for (const id of ["B", "C"]) writeFileSync(path.join(dir, `${id}.md`), `---\nid: ${id}\n---\n\nBody.\n`);
+      writeFileSync(path.join(dir, "A.md"), "---\ntype: note\nid: A\nreplaces: B\nseeAlso: [C, A, nope]\n---\n\nBody.\n");
+      for (const id of ["B", "C"]) writeFileSync(path.join(dir, `${id}.md`), `---\ntype: note\nid: ${id}\n---\n\nBody.\n`);
       expect(parseBundle(dir).edges).toEqual([]);
       expect(parseBundle(dir, "id", ["replaces", "seeAlso"]).edges).toEqual([
         ["A", "B"],
@@ -206,5 +219,95 @@ describe("bundle-absolute links (OKF v0.2 §6.1)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("OKF v0.3: concepts, path fields as edges, version fallback", () => {
+  const dirs: string[] = [];
+  afterAll(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+  function make(files: Record<string, string>): string {
+    const dir = mkdtempSync(path.join(tmpdir(), "okf-v03-"));
+    dirs.push(dir);
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      writeFileSync(path.join(dir, rel), text);
+    }
+    return dir;
+  }
+  const c = (extra = "") => `---\ntype: note\n${extra}---\n\nBody.\n`;
+  const V3 = '---\nokf_version: "0.3"\n---\n\n';
+  const V2 = '---\nokf_version: "0.2"\n---\n\n'; // read like any other version: no fallback
+
+  it("makes only .md files with a non-empty type into nodes (§3.2)", () => {
+    const dir = make({
+      "a.md": c(),
+      "README.md": "# Readme\n",
+      "notes.md": "---\ntitle: No type\n---\n",
+      "empty.md": '---\ntype: ""\n---\n',
+      "nonstring.md": "---\ntype: [a]\n---\n",
+      "broken.md": "---\ntype: [unclosed\n---\n",
+      "list.md": "---\n- a\n---\n",
+      "image.png": "x",
+    });
+    expect(parseBundle(dir).nodes.map((n) => n.id)).toEqual(["a"]);
+  });
+
+  it("skips files and directories whose names start with a dot (§3.2)", () => {
+    const dir = make({ "a.md": c(), ".hidden.md": c(), ".git/b.md": c(), "sub/.c.md": c() });
+    expect(parseBundle(dir).nodes.map((n) => n.id)).toEqual(["a"]);
+    expect(walkMarkdown(dir).map((f) => path.basename(f))).toEqual(["a.md"]);
+  });
+
+  it("draws no edge to a file that is not a concept", () => {
+    const dir = make({ "a.md": c("computation: README.md\n") + "\n[r](README.md)\n", "README.md": "# Readme\n" });
+    expect(parseBundle(dir).edges).toEqual([]);
+  });
+
+  it("draws an edge for every path field that resolves to a concept (§6.4)", () => {
+    const dir = make({
+      "index.md": V3,
+      "x/a.md": c(
+        "resource: ../r.md\ncomputation: ./c.md\nexecutor: { resource: /e.md }\nattester: { resource: ../at.md }\n" +
+          "sources:\n  - resource: ../s.md\n  - resource: https://example.com\n  - resource: all queries in project X\nsuperseded_by: ../n.md\n",
+      ),
+      "r.md": c(),
+      "x/c.md": c(),
+      "e.md": c(),
+      "at.md": c(),
+      "s.md": c(),
+      "n.md": c(),
+    });
+    const bundle = parseBundle(dir);
+    expect(bundle.edges).toEqual(["at", "c", "e", "n", "r", "s"].map((t) => ["a", t]));
+    expect(bundle.nodes.find((n) => n.id === "a")?.supersededBy).toBe("n");
+    expect(bundle.nodes.find((n) => n.id === "n")?.supersededBy).toBeUndefined();
+  });
+
+  it("resolves a bare path from the file's directory, not the root, in a 0.3 bundle", () => {
+    const files = { "x/a.md": c("superseded_by: n.md\n"), "n.md": c(), "x/m.md": c() };
+    expect(parseBundle(make({ "index.md": V3, ...files })).edges).toEqual([]);
+    expect(parseBundle(make({ "index.md": V3, ...files, "x/n.md": c() })).edges).toEqual([["a", "n"]]);
+  });
+
+  it("never falls back to the bundle root, whatever version the bundle declares", () => {
+    const files = { "x/a.md": c("superseded_by: n.md\n"), "n.md": c() };
+    for (const index of [V2, V3, "# Plain\n"]) {
+      expect(parseBundle(make({ "index.md": index, ...files })).edges).toEqual([]);
+    }
+    expect(parseBundle(make(files)).edges).toEqual([]);
+  });
+
+  it("exposes the root index's title, description and license", () => {
+    const dir = make({
+      "index.md": '---\nokf_version: "0.3"\ntitle: Acme\ndescription: Scope.\nlicense: CC-BY-4.0\nx-acme-owner: me\n---\n\n# I\n',
+      "a.md": c(),
+    });
+    expect(parseBundle(dir).index?.frontmatter).toMatchObject({
+      title: "Acme",
+      description: "Scope.",
+      license: "CC-BY-4.0",
+    });
   });
 });

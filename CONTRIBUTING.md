@@ -34,7 +34,7 @@ ranges.
 ## Conformance rules are load-bearing
 
 The validator may only report an **error** for one of the three numbered OKF
-v0.2 §11 conformance rules. Every other finding is a **warning**: §11 forbids
+v0.3 §11 conformance rules. Every other finding is a **warning**: §11 forbids
 consumers from rejecting a bundle over optional fields, unknown `type` values,
 unknown keys, broken cross-links or missing `index.md` files. A change that
 promotes soft guidance to an error will be rejected — add a warning instead,

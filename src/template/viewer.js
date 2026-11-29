@@ -27,9 +27,9 @@ const isDraft = (n) =>
 // `stale_after` with now. Computing them here keeps a published page honest
 // as time passes, without rebuilding it.
 const VIEWED_AT = Date.now();
-// `YYYY-MM-DD`, optionally with a time and an offset. A value without an
-// offset (date-only included) is read as UTC, as the validator does, so every
-// viewer agrees on when a page goes stale.
+// §5: an RFC 3339 date-time with an offset, or a date, which is the start of
+// that day in UTC. A date-time without an offset is invalid, as in the
+// validator, so every viewer agrees on when a page goes stale.
 // Case-insensitive like the validator's ISO_DATETIME.
 const ISO_INSTANT =
   /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?)?$/i;
@@ -37,6 +37,7 @@ function instantOf(v) {
   const m = ISO_INSTANT.exec(typeof v === "string" ? v.trim() : "");
   if (!m) return null;
   const [, y, mo, d, time, offset] = m;
+  if (time && !offset) return null;
   // Date.parse rolls impossible dates over (2026-02-30 -> 2026-03-02): reject them.
   const day = new Date(Date.UTC(+y, +mo - 1, +d));
   if (day.getUTCFullYear() !== +y || day.getUTCMonth() !== +mo - 1 || day.getUTCDate() !== +d) return null;
@@ -44,25 +45,36 @@ function instantOf(v) {
   const t = Date.parse(`${y}-${mo}-${d}T${time || "00:00"}${offset ? offset.toUpperCase() : "Z"}`);
   return Number.isNaN(t) ? null : t;
 }
-// Mirrors ACTOR in src/validate.ts (§7).
-const ACTOR = /^(?:human:\S+|process:\S+|[^\s/:]+\/\S+)$/;
+// Mirrors ACTOR in src/validate.ts (§7): `<scheme>:<id>` or `<producer>/<version>`.
+const ACTOR = /^(?:[a-z][a-z0-9+.-]*:\S+|[^\s/:]+\/\S+)$/i;
 const actorOf = (e) => (typeof e.by === "string" ? e.by.trim() : "");
-// A bare `verified` mapping is a one-element list (§5.2); an entry without a
-// valid actor confirms nothing, so it does not count.
+// A bare `verified` mapping is a one-element list (§5.2); an event needs a
+// valid actor `by` and a timestamp `at`, or consumers ignore it.
 const verifiedEntries = (v) =>
   (Array.isArray(v) ? v : v && typeof v === "object" ? [v] : []).filter(
-    (e) => e && typeof e === "object" && !Array.isArray(e) && ACTOR.test(actorOf(e)),
+    (e) =>
+      e && typeof e === "object" && !Array.isArray(e) && ACTOR.test(actorOf(e)) && instantOf(e.at) !== null,
   );
+// §5.3: only an event at or after `generated.at` is current; with no readable
+// `generated.at`, every event is. Only `human:` gives the human-reviewed tier.
 function trustTierOf(n) {
-  const entries = verifiedEntries(n.frontmatter.verified);
+  const g = n.frontmatter.generated;
+  const generatedAt = g && typeof g === "object" ? instantOf(g.at) : null;
+  const entries = verifiedEntries(n.frontmatter.verified).filter(
+    (e) => generatedAt === null || instantOf(e.at) >= generatedAt,
+  );
   if (!entries.length) return "unverified";
   return entries.some((e) => actorOf(e).startsWith("human:")) ? "human-reviewed" : "machine-confirmed";
 }
-// The day as written, not converted: `2026-01-01T23:00-05:00` reads 2026-01-01.
+// The badge text for a page past its `stale_after`, or null while it is fresh.
+// A non-empty value that does not parse is never fresh (§5.5). A valid one
+// shows the day as written, not converted: `2026-01-01T23:00-05:00` reads 2026-01-01.
 const staleSince = (n) => {
   const v = n.frontmatter.stale_after;
+  if (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) return null;
   const t = instantOf(v);
-  return t !== null && VIEWED_AT >= t ? v.trim().slice(0, 10) : null;
+  if (t === null) return "stale_after is malformed";
+  return VIEWED_AT >= t ? "stale since " + v.trim().slice(0, 10) : null;
 };
 // Every page would read "unverified" in a bundle that never records
 // verification, which says nothing; the tier shows once any page has one.
@@ -95,9 +107,31 @@ const facetValues = (n, field) => {
 // A facet renders as chips up to this many discovered values, else a dropdown
 // (config `widget` overrides either way).
 const CHIP_MAX = 8;
-const facets = (CONFIG.facets || [])
-  .map((f) => (typeof f === "string" ? { key: f } : f)) // tolerate un-normalized config
-  .filter((f) => f && typeof f.key === "string")
+// A key ending in `*` is a prefix pattern (`x-*`: the extension keys, §4.1):
+// it stands for every matching frontmatter key that holds a string or a list
+// of strings in some page, each its own facet, in key order. Opt-in only.
+const expandFacets = (list) => {
+  const seen = new Set(list.filter((f) => !f.key.endsWith("*")).map((f) => f.key));
+  return list.flatMap((f) => {
+    if (!f.key.endsWith("*")) return [f];
+    const prefix = f.key.slice(0, -1);
+    const keys = new Set();
+    for (const n of nodes) {
+      for (const k of Object.keys(n.frontmatter)) {
+        if (k.startsWith(prefix) && !seen.has(k) && facetValues(n, k).length) keys.add(k);
+      }
+    }
+    return [...keys].sort().map((k) => {
+      seen.add(k);
+      return { key: k, widget: f.widget };
+    });
+  });
+};
+const facets = expandFacets(
+  (CONFIG.facets || [])
+    .map((f) => (typeof f === "string" ? { key: f } : f)) // tolerate un-normalized config
+    .filter((f) => f && typeof f.key === "string"),
+)
   .map((f) => {
     const counts = new Map(); // value -> number of publications
     for (const n of nodes) {
@@ -961,6 +995,11 @@ function groupByControl() {
 
 function renderOverview() {
   panel.append(el("h2", null, "Overview"));
+  // §8.1: the bundle's own title, description and license, when it declares them.
+  const meta = INDEX.frontmatter || {};
+  if (str(meta.title).trim()) panel.append(el("p", "ptitle", str(meta.title).trim()));
+  if (str(meta.description).trim()) panel.append(el("p", null, str(meta.description).trim()));
+  if (str(meta.license).trim()) panel.append(el("p", "empty", "License: " + str(meta.license).trim()));
   const body = renderMarkdownBody("index.md", INDEX.body);
 
   // Configured groupings replace index.md's own sections with groups built
@@ -1312,9 +1351,23 @@ function signalRow(n) {
   const row = el("p", "signals");
   const stale = staleSince(n);
   if (stale !== null) {
-    const b = el("span", "signal stale", "stale since " + stale);
-    b.title = "stale_after has passed: check the content against its sources";
+    const b = el("span", "signal stale", stale);
+    b.title = "stale_after has passed, or cannot be read: check the content against its sources";
     row.append(b);
+  }
+  // §5.4: any status but `stable` (the default) is shown as written; a draft
+  // has its own marker through the `draft` config.
+  const status = str(n.frontmatter.status).trim();
+  if (status !== "" && status !== "stable" && status !== "draft") {
+    const b = el("span", "signal lifecycle", status);
+    b.title = status === "deprecated" ? "kept for links and history; not current" : "not a known status, so not stable";
+    row.append(b);
+    if (n.supersededBy !== undefined && byId.has(n.supersededBy)) {
+      const link = el("a", "signal lifecycle", "superseded by " + n.supersededBy);
+      link.href = hashFor(n.supersededBy);
+      link.title = "the concept that replaces this one";
+      row.append(link);
+    }
   }
   if (SHOW_TRUST) {
     const tier = trustTierOf(n);

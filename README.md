@@ -5,8 +5,11 @@ bundles — directories of markdown files with YAML frontmatter.
 
 | Tool | What it does | Entry point |
 | --- | --- | --- |
-| **Validator** | Checks a bundle against the OKF v0.2 §11 conformance rules and reports everything else as advice. Text or JSON. | `src/validate-cli.ts` (library: `src/validate.ts`) |
+| **Validator** | Checks a bundle against the OKF v0.3 §11 conformance rules and reports everything else as advice. Text or JSON. | `src/validate-cli.ts` (library: `src/validate.ts`) |
 | **Viewer** | Extracts the citation graph and generates **one self-contained HTML file** — force layout, filter chips, search, impact analysis, in-pane reader. | `src/cli.ts` (library: `src/generate.ts`) |
+
+Both support OKF v0.3 only; there is no v0.2 compatibility mode. A bundle that
+declares another `okf_version` still gets read, best-effort, with a warning.
 
 Point either at any directory of frontmatter-bearing markdown — a documentation
 set, an architecture-decision log, a research bibliography, a policy
@@ -35,13 +38,13 @@ bundle: ./my-bundle
 12 concepts, 3 index files, 1 log files
 
 errors (1):
-  DOC/beta.md [§11.1 frontmatter.missing] no YAML frontmatter block
+  DOC/beta.md [§11.1 frontmatter.unparseable] frontmatter is not parseable YAML: …
 
 warnings (2):
   DOC/alpha.md [§5.5 concept.stale] stale: `stale_after` (2020-01-01T00:00:00.000Z) has passed
   DOC/alpha.md [§6.1 link.broken] link target does not resolve inside the bundle: gone.md
 
-NOT CONFORMANT with OKF v0.2 (1 error, 2 warnings)
+NOT CONFORMANT with OKF v0.3 (1 error, 2 warnings)
 ```
 
 Exit code is `0` when the bundle is conformant, `1` when it is not, `2` on a
@@ -57,7 +60,7 @@ machine-readable report instead:
   "conformant": false,
   "counts": {"concepts": 12, "indexes": 3, "logs": 1},
   "errors":   [{"file": "DOC/beta.md", "section": "§11.1",
-                "code": "frontmatter.missing", "message": "…"}],
+                "code": "frontmatter.unparseable", "message": "…"}],
   "warnings": [{"file": "DOC/alpha.md", "section": "§5.5",
                 "code": "concept.stale", "message": "…", "line": 4}]
 }
@@ -82,13 +85,19 @@ The separation is the whole point, and it comes straight from the spec.
 **Errors are only the three numbered §11 conformance rules** (cited as
 `§11.1`–`§11.3`):
 
-1. every non-reserved `.md` file has a parseable YAML frontmatter block;
-2. every frontmatter block has a non-empty `type`;
-3. the reserved filenames follow their structure when present — an `index.md`
-   carries no frontmatter (the bundle-root one may carry `okf_version`, and
-   nothing else) and groups its entries in sections, at least one heading
-   followed by `* [Title](url) - description` entries (§8); a `log.md` uses
-   ISO 8601 `YYYY-MM-DD` date headings.
+1. every frontmatter block in a `.md` file parses as a YAML mapping (§4); a
+   repeated key (`frontmatter.duplicate_key`) is an error too;
+2. (reserved files) an `index.md` carries no frontmatter — the bundle-root one
+   may carry `okf_version`, `title`, `description`, `license` and `x-*`
+   extension keys (§8.1) — and groups its entries in sections, at least one
+   heading followed by `* [Title](url) - description` entries (§8); a
+   `log.md` has no frontmatter and uses ISO 8601 `YYYY-MM-DD` date headings
+   (§9).
+
+Which files are concepts follows §3.2: a `.md` file with a non-empty `type` is
+one. A `.md` file with no frontmatter, or no `type` (a `README.md`, say), is
+skipped with a warning, not an error. Files and directories starting with `.`
+are not part of the bundle, and files that do not end in `.md` are assets.
 
 **Everything else is a warning**, because §11 says consumers MUST NOT reject a
 bundle for missing optional fields, unknown `type` values, unknown extra
@@ -98,23 +107,33 @@ that states the rule:
 
 | Section | Warns about |
 | --- | --- |
+| §3.2 | a `.md` file that is not a concept: no frontmatter (`frontmatter.missing`), no `type` (`type.missing`), or an empty or non-string `type` (`type.empty`) |
 | §4.1 | absent `title` / `description` |
-| §5 | a timestamp (`stale_after`, `generated.at`, `verified[].at`, `sources[].last_modified`, `usage_window`) that is unparseable, or lacks an explicit UTC offset (a bare date, or a datetime with no `Z`/`±hh:mm`) |
+| §5 | a timestamp (`stale_after`, `generated.at`, `verified[].at`, `sources[].last_modified`, `usage_window`) that is neither an RFC 3339 date-time with an offset nor a date (`2026-06-30`, the start of that day in UTC); a date-time with no `Z`/`±hh:mm` is invalid |
 | §5.1 | malformed `sources`, an entry without `resource`, a malformed `usage_window` |
-| §5.2 | malformed `generated` / `verified`, a missing `by`; and, as advice rather than a spec rule, content whose latest `verified[].at` predates `generated.at` |
-| §5.4 | an unknown `status` value |
-| §5.5 | an elapsed `stale_after` (stale when now ≥ `stale_after`) |
+| §5.2 | malformed `generated` / `verified`, a missing `by`, a `verified` event without `by` or `at` |
+| §5.3 | as advice, content whose latest `verified[].at` predates `generated.at` (no event is current) |
+| §5.4 | an unknown `status` value (it is not `stable`); `superseded_by` that is not one path, resolves to a non-concept, or is set without `status: deprecated` |
+| §5.5 | an elapsed `stale_after` (stale when now ≥ `stale_after`), or one that does not parse, which is never fresh |
 | §6 | (with `--orphans`, advisory rather than a spec rule) a concept no other concept links to |
 | §6.1 | a broken link |
-| §7 | a `generated.by` / `verified[].by` that is not `human:<id>`, `process:<id>` or `<producer>/<version>` |
+| §6.2 | a path field (`computation`, `executor.resource`, `attester.resource`, `superseded_by`, or a `resource` written as a path) that resolves to no file (`path.unresolved`) or outside the bundle (`path.outside_bundle`) |
+| §7 | an actor (`generated.by`, `verified[].by`, `sources[].author`) that is neither `<scheme>:<id>` (`human:`, `team:`, `process:`, …) nor `<producer>/<version>` |
 | §8 | a missing root `index.md`, an index entry that is not `* [Title](url) - description` |
-| §9 | out-of-order log entries, frontmatter in a `log.md` |
-| §10.2 | a `type: Attested Computation` concept with no `runtime` |
-| §12 | a bundle-root `index.md` that declares no `okf_version`, or a value other than the quoted string `"0.2"` |
+| §9 | out-of-order log entries |
+| §10.2 | a `type: Attested Computation` concept with no `runtime`, or a `parameters` entry without `name` or `type` |
+| §12 | a bundle-root `index.md` that declares no `okf_version`, or a value other than the quoted string `"0.3"` (the bundle is still read best-effort) |
 
-A bare `verified:` mapping is treated as a one-element list (§5.2). Links may be
-relative or bundle-absolute (`/dir/doc.md`, resolved from the bundle root,
-§6.1). Offset-less timestamps, bare dates included, are read as UTC.
+A bare `verified:` mapping is treated as a one-element list (§5.2), and so is a
+single `sources` or `parameters` entry; null, empty and `[]` values count as
+absent (§11.2). Links and path fields may be relative or bundle-absolute
+(`/dir/doc.md`); a value without a leading `/` resolves from the directory of
+its file (§6).
+
+**Extension keys (§4.1).** Keys named `x-<producer>-<name>` are valid at every
+level, including inside `sources` entries, `generated`, `verified` and the
+bundle-root `index.md`, and are never reported. No unknown key is ever warned
+about.
 
 Using it as a library:
 
@@ -163,7 +182,11 @@ Every key is optional — `{}` (or no `--config` at all) works on any bundle.
                                       // Absent = adaptive: chips up to 8 discovered
                                       // values, a checkbox dropdown above that.
       "label": "Domain"               // displayed group name (default: the key)
-    }
+    },
+    "x-*"                             // opt-in: a key ending in * is a prefix pattern;
+                                      // every frontmatter key that matches and holds
+                                      // strings becomes its own facet, e.g. the
+                                      // x-<producer>-<name> extension keys (OKF §4.1)
   ],
   "typeLabels": {"policy": "must", "guideline": "should"}, // legend: "policy (must)"
   "palette": {"policy": "#3b82f6"}, // per-type colors; unknown types get a
@@ -214,16 +237,27 @@ compact `key: value` lines. Nothing about the schema is hardcoded.
   bundle's own frontmatter often has its own `source`/`sources` provenance
   fields and this link isn't that; it's just the file being read.
 - Under the title, badges derived when the page is viewed, since OKF stores
-  neither: **stale since <date>** once `stale_after` has passed (§5.5), and
+  neither: **stale since <date>** once `stale_after` has passed (§5.5), or
+  **stale_after is malformed** when it does not parse (never fresh), and
   the trust tier from `verified` (§5.3): `unverified`, `machine-confirmed`
-  (only `process:` or agent actors) or `human-reviewed` (a `human:` actor).
-  An entry whose `by` is not a §7 actor (`human:<id>`, `process:<id>` or
-  `<producer>/<version>`) does not count. The tier is shown only when at
+  (any non-`human:` actor, `team:` included) or `human-reviewed` (a `human:`
+  actor). Only current events count: one older than `generated.at` is
+  ignored. An event without a §7 actor in `by` or a timestamp in `at` does not
+  count. The tier is shown only when at
   least one page in the bundle has a valid `verified` entry; otherwise every
-  page would read `unverified`, which says nothing. The badge shows the day as written in `stale_after`. A value
-  without an offset is read as UTC, as the validator does (see
-  [Errors versus warnings](#errors-versus-warnings)), and an impossible date
-  (`2026-02-30`) is ignored rather than rolled over.
+  page would read `unverified`, which says nothing. The badge shows the day as written in `stale_after`.
+  A date (`2026-06-30`) is the start of that day in UTC; a date-time without
+  an offset, and an impossible date (`2026-02-30`), are malformed (see
+  [Errors versus warnings](#errors-versus-warnings)).
+- A page whose `status` is not `stable` (and not `draft`, which `draft` config
+  handles) gets a marker with the raw value, such as `deprecated`; when
+  `superseded_by` resolves to a concept, a **superseded by <id>** link follows.
+- Graph edges are the body links between concepts plus every path field that
+  resolves to a concept (§6.4): `resource`, `sources[].resource`,
+  `computation`, `executor.resource`, `attester.resource` and `superseded_by`.
+  Only files with a non-empty `type` are nodes (§3.2).
+- The Overview shows the bundle-root `index.md` metadata: `title`,
+  `description` and `license` (§8.1), above the rendered body.
 - Deep links: opening a page puts `#/<id>` in the address bar, and a URL with
   one opens that page, so a single page can be linked to from elsewhere. Back
   and Forward move between opened pages; loading the page adds no entry. The

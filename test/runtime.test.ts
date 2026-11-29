@@ -274,7 +274,7 @@ describe("details-panel empty state: Overview vs Index", () => {
   mkdirSync(path.join(INDEXED, "DOC"), { recursive: true });
   writeFileSync(
     path.join(INDEXED, "index.md"),
-    '---\nokf_version: "0.2"\n---\n\n# Bundle overview\n\nHow to read this corpus.\n\n* [First doc](DOC/DOC.001.md) - the entry point\n* [Change log](log.md) - not a concept\n',
+    '---\nokf_version: "0.3"\n---\n\n# Bundle overview\n\nHow to read this corpus.\n\n* [First doc](DOC/DOC.001.md) - the entry point\n* [Change log](log.md) - not a concept\n',
   );
   writeFileSync(path.join(INDEXED, "log.md"), "## 2026-08-28\n\nEntry.\n");
   writeFileSync(
@@ -618,7 +618,7 @@ describe("the Overview folds into sections", () => {
   writeFileSync(
     path.join(FOLDED, "index.md"),
     [
-      '---\nokf_version: "0.2"\n---\n',
+      '---\nokf_version: "0.3"\n---\n',
       "# Corpus front page\n",
       "How to read this corpus.\n",
       "## Principles\n",
@@ -741,7 +741,7 @@ describe("the Overview folds into sections", () => {
     mkdirSync(path.join(FLAT, "DOC"), { recursive: true });
     writeFileSync(
       path.join(FLAT, "index.md"),
-      '---\nokf_version: "0.2"\n---\n\n# Flat front page\n\nOne list:\n\n* [First doc](DOC/DOC.001.md)\n',
+      '---\nokf_version: "0.3"\n---\n\n# Flat front page\n\nOne list:\n\n* [First doc](DOC/DOC.001.md)\n',
     );
     writeFileSync(
       path.join(FLAT, "DOC", "DOC.001.md"),
@@ -766,7 +766,7 @@ describe("the Overview groups on frontmatter when groupings are configured", () 
   mkdirSync(path.join(GROUPED, "DOC"), { recursive: true });
   writeFileSync(
     path.join(GROUPED, "index.md"),
-    '---\nokf_version: "0.2"\n---\n\n# Corpus front page\n\nHow to read this corpus.\n\n## Everything\n\n* [One](DOC/DOC.001.md)\n',
+    '---\nokf_version: "0.3"\n---\n\n# Corpus front page\n\nHow to read this corpus.\n\n## Everything\n\n* [One](DOC/DOC.001.md)\n',
   );
   const doc = (id: string, type: string, domain: string, owner = "core") =>
     writeFileSync(
@@ -1052,6 +1052,12 @@ describe("trust and staleness badges, deep links", () => {
   page("OFFSET", 'stale_after: "2020-01-01T23:00:00-05:00"\n');
   page("IMPOSSIBLE", 'stale_after: "2020-02-30"\n');
   page("LOWERCASE", 'stale_after: "2020-01-01t00:00:00z"\n');
+  page("TEAM", 'verified: { by: "team:finance-fpa", at: 2026-01-01T00:00:00Z }\n');
+  page("OLDVERIFY", 'generated: { by: a/1, at: 2026-02-01T00:00:00Z }\nverified: { by: "human:ana", at: 2026-01-01T00:00:00Z }\n');
+  page("NEWVERIFY", 'generated: { by: a/1, at: 2026-01-01T00:00:00Z }\nverified: { by: "human:ana", at: 2026-01-01 }\n');
+  page("NOAT", 'verified: { by: "human:ana" }\n');
+  page("NOOFFSET", 'stale_after: "2020-01-01T00:00:00"\n');
+  page("DATEONLY", 'stale_after: "2020-01-01"\n');
   page("NOBODY", 'verified: { by: "human:", at: 2026-01-01T00:00:00Z }\n');
   page("AGENT", "verified: { by: reference_agent/gemini-2.5-pro, at: 2026-01-01T00:00:00Z }\n");
   page("NOBY", "verified: { at: 2026-01-01T00:00:00Z }\n");
@@ -1090,8 +1096,19 @@ describe("trust and staleness badges, deep links", () => {
     ["FRESH", ["unverified"]],
     // the day as written, not the UTC day (2020-01-02)
     ["OFFSET", ["stale since 2020-01-01", "unverified"]],
-    // rolled over by Date.parse to 2020-03-01: not a date, so no badge
-    ["IMPOSSIBLE", ["unverified"]],
+    // rolled over by Date.parse to 2020-03-01: not a date, and never fresh (§5.5)
+    ["IMPOSSIBLE", ["stale_after is malformed", "unverified"]],
+    // §7: the team: scheme is a non-human actor
+    ["TEAM", ["machine-confirmed"]],
+    // §5.3: an event older than generated.at is not current
+    ["OLDVERIFY", ["unverified"]],
+    ["NEWVERIFY", ["human-reviewed"]],
+    // §5.2: an event needs both by and at
+    ["NOAT", ["unverified"]],
+    // §5: a date-time without an offset is invalid
+    ["NOOFFSET", ["stale_after is malformed", "unverified"]],
+    // §5: a date is the start of that day in UTC
+    ["DATEONLY", ["stale since 2020-01-01", "unverified"]],
     // lowercase `t` and `z`, which the validator accepts too
     ["LOWERCASE", ["stale since 2020-01-01", "unverified"]],
     // entries without a §7 actor do not count
@@ -1107,22 +1124,22 @@ describe("trust and staleness badges, deep links", () => {
     expect(signals(p)).toEqual(expected);
   });
 
-  it("reads a stale_after without an offset as UTC, whatever the viewer's zone", async () => {
+  it("reads a date-only stale_after as the start of that day in UTC, whatever the viewer's zone", async () => {
     const dir = fileURLToPath(new URL("./fixtures/.trust-utc-tmp", import.meta.url));
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
-    // Offset-less wall-clock UTC: 1h ago and 1h ahead. Read as local time, one
-    // of them flips in UTC-5 and the other in UTC+9.
-    const utc = (ms: number) => new Date(Date.now() + ms).toISOString().slice(0, 19);
-    const [past, future] = [utc(-3_600_000), utc(3_600_000)];
-    writeFileSync(path.join(dir, "PAST.md"), `---\nid: PAST\ntype: note\nstale_after: "${past}"\n---\n`);
-    writeFileSync(path.join(dir, "FUTURE.md"), `---\nid: FUTURE\ntype: note\nstale_after: "${future}"\n---\n`);
+    // The UTC day today has begun everywhere; tomorrow's has not, though it has
+    // in UTC+9 if the date is read as local time.
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const [today, tomorrow] = [day(0), day(1)];
+    writeFileSync(path.join(dir, "PAST.md"), `---\nid: PAST\ntype: note\nstale_after: "${today}"\n---\n`);
+    writeFileSync(path.join(dir, "FUTURE.md"), `---\nid: FUTURE\ntype: note\nstale_after: "${tomorrow}"\n---\n`);
     const tz = process.env.TZ;
     try {
       for (const zone of ["America/New_York", "Asia/Tokyo"]) {
         process.env.TZ = zone;
         const p = await load("http://localhost/viewer.html#/PAST", dir);
-        expect(signals(p), zone).toEqual([`stale since ${past.slice(0, 10)}`]);
+        expect(signals(p), zone).toEqual([`stale since ${today}`]);
         const q = await load("http://localhost/viewer.html#/FUTURE", dir);
         expect(q.mainFrame.document.querySelector("#panel .signals"), zone).toBeNull();
       }
@@ -1298,5 +1315,68 @@ describe("trust and staleness badges, deep links", () => {
     w.history.back();
     await p.waitUntilComplete();
     expect(p.mainFrame.document.querySelector("#panel .pid")?.textContent).toBe("STALE");
+  });
+});
+
+describe("OKF v0.3: lifecycle marker, bundle metadata, extension-key facets", () => {
+  const dir = fileURLToPath(new URL("./fixtures/.v03-tmp", import.meta.url));
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(path.join(dir, "old"), { recursive: true });
+  const write = (rel: string, text: string) => writeFileSync(path.join(dir, rel), text);
+  write(
+    "index.md",
+    '---\nokf_version: "0.3"\ntitle: Acme retail\ndescription: Tables and metrics.\nlicense: CC-BY-4.0\n---\n\n# Everything\n\n* [New](new.md) - n\n',
+  );
+  write("new.md", "---\ntype: Metric\ntitle: New\nx-acme-owner: finance\nx-acme-tier: [gold, core]\nowner: ignored\n---\n\nNew.\n");
+  write("old/a.md", "---\ntype: Metric\ntitle: Old\nstatus: deprecated\nsuperseded_by: ../new.md\nx-acme-owner: sales\n---\n\nOld.\n");
+  write("other.md", "---\ntype: Metric\ntitle: Other\nstatus: retired\n---\n\nOther.\n");
+  write("README.md", "# Not a concept\n");
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  async function load(config: Record<string, unknown>, hash = "") {
+    const { html } = generate(dir, resolveConfig({ name: "V03", ...config }));
+    const p = browser.newPage();
+    p.url = `http://localhost/viewer.html${hash}`;
+    p.mainFrame.window.localStorage.setItem("okf-viewer-empty-view", "overview");
+    p.content = withoutSanitizer(html);
+    await p.waitUntilComplete();
+    return p;
+  }
+  const texts = (p: Awaited<ReturnType<typeof load>>, sel: string) =>
+    [...p.mainFrame.document.querySelectorAll(sel)].map((e) => e.textContent);
+
+  it("marks a deprecated concept and links to its replacement", async () => {
+    const p = await load({}, "#/a");
+    expect(texts(p, "#panel .signals .signal")).toEqual(["deprecated", "superseded by new"]);
+    expect(p.mainFrame.document.querySelector("#panel .signals a")?.getAttribute("href")).toBe("#/new");
+  });
+
+  it("shows an unknown status as written, with no replacement link", async () => {
+    const p = await load({}, "#/other");
+    expect(texts(p, "#panel .signals .signal")).toEqual(["retired"]);
+  });
+
+  it("draws the superseded_by edge and leaves README.md out of the graph", async () => {
+    const p = await load({});
+    const ids = [...p.mainFrame.document.querySelectorAll("circle[data-id]")].map((c) => c.getAttribute("data-id")).sort();
+    expect(ids).toEqual(["a", "new", "other"]);
+  });
+
+  it("shows the bundle's title, description and license in the Overview", async () => {
+    const p = await load({});
+    const panel = p.mainFrame.document.querySelector("#panel")?.textContent ?? "";
+    expect(panel).toContain("Acme retail");
+    expect(panel).toContain("Tables and metrics.");
+    expect(panel).toContain("License: CC-BY-4.0");
+  });
+
+  it("discovers x-* keys as facets only when configured, and leaves the default alone", async () => {
+    const facetGroups = async (config: Record<string, unknown>) => {
+      const html = (await load(config)).mainFrame.document.documentElement.outerHTML;
+      return ["x-acme-owner", "x-acme-tier", "owner"].filter((k) => html.includes(`>${k}<`));
+    };
+    expect(await facetGroups({})).toEqual([]);
+    expect(await facetGroups({ facets: ["type"] })).toEqual([]);
+    expect(await facetGroups({ facets: ["type", "x-*"] })).toEqual(["x-acme-owner", "x-acme-tier"]);
   });
 });

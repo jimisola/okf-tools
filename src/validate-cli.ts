@@ -7,7 +7,7 @@ const USAGE = `usage: validate-cli.ts <bundleDir> [--json] [--strict] [--allow <
                        [--orphans [--id-field <name>] [--relation-field <name>]...]
                        [--config <viewer.config.json>]
 
-Check a bundle for conformance with OKF v0.2 §11.
+Check a bundle for conformance with OKF v0.3 §11.
 
   --json    emit the machine-readable report instead of text
   --strict  exit non-zero on warnings too
