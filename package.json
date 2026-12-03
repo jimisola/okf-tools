@@ -28,7 +28,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": "v26.13.1"
+    "node": "26.14.0"
   },
   "scripts": {
     "viewer": "tsx src/cli.ts",
