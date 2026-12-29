@@ -250,7 +250,7 @@ describe("CommonMark definition forms, checked against marked", () => {
     ["a next-line title not alone on its line", '[a]: A.md\n  "T" x\n[b]: B.md', { a: "A.md" }],
     ["destination and title each on their own line", '[a]:\n  A.md\n  "T"\n[b]: B.md', { a: "A.md", b: "B.md" }],
     ["a title spanning two lines", '[a]: A.md "T\nU"\n[b]: B.md', { a: "A.md", b: "B.md" }],
-    ["a title across a blank line (marked deviates)", '[a]: A.md "T\n\nU"\n[b]: B.md', {}, false],
+    ["a title across a blank line", '[a]: A.md "T\n\nU"\n[b]: B.md', {}],
     ["a title cut by a heading (marked deviates)", '[a]: A.md "T\n# H\nU"\n[b]: B.md', {}, false],
     ["an angle-bracket destination with a space", "[a]: A.md\n[c]: <C D.md>\n[b]: B.md", { a: "A.md", b: "B.md", c: "C D.md" }],
     ["an angle-bracket destination with a title", '[c]: <C D.md> "t"\n[b]: B.md', { b: "B.md", c: "C D.md" }],
